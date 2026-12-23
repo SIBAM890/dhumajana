@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>StrataGuard Surface // Telemetry &amp; Blackbox Audit</title>
+  <link rel="stylesheet" href="/assets/incident.css" />
   <style>
     :root {
       --bg: #0b0e14;
@@ -375,6 +376,51 @@
       </div>
     </section>
 
+    <section class="panel" aria-labelledby="tunnel-title">
+      <div class="panel-header">
+        <h2 id="tunnel-title" class="panel-title">Tunnel map &amp; replay</h2>
+        <div class="controls">
+          <button id="tunnel-demo" type="button" aria-pressed="false">Simulate movement</button>
+        </div>
+      </div>
+      <div class="incident-content">
+        <svg id="tunnel-map" viewBox="0 0 660 240" role="img" aria-label="Bench layout with Portal, Crosscut and Face receiver zones">
+          <path class="tunnel-wall" d="M 106 146 H 320 L 547 82 M 320 146 L 439 214"/>
+          <path class="tunnel-center" d="M 106 146 H 320 L 547 82 M 320 146 L 439 214"/>
+          <g data-receiver="portal" transform="translate(106 146)">
+            <circle class="anchor" r="23"/><text y="-37">Portal</text><text class="map-count" y="42"></text>
+          </g>
+          <g data-receiver="crosscut" transform="translate(320 146)">
+            <circle class="anchor" r="23"/><text y="-37">Crosscut</text><text class="map-count" y="42"></text>
+          </g>
+          <g data-receiver="face" transform="translate(547 82)">
+            <circle class="anchor" r="23"/><text y="-37">Face</text><text class="map-count" y="42"></text>
+          </g>
+          <g id="handheld-markers"></g>
+        </svg>
+        <p id="map-status">Waiting for BLE observations.</p>
+        <ul id="map-nodes"></ul>
+        <div class="replay">
+          <label for="replay-position">Replay log record</label>
+          <input id="replay-position" type="range" min="0" max="0" value="0" disabled />
+          <output id="replay-record" for="replay-position">Sync a blackbox or seed the demo chain.</output>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="copilot-title">
+      <div class="panel-header">
+        <h2 id="copilot-title" class="panel-title">Incident Copilot</h2>
+        <a class="report-link" href="/api/incident/report">Download incident report</a>
+      </div>
+      <div class="incident-content">
+        <p>Bench exercise. Follow the approved site plan for real incidents.</p>
+        <p id="incident-summary" role="status">Waiting for telemetry.</p>
+        <ol id="incident-checklist"></ol>
+        <ul id="incident-sources"></ul>
+      </div>
+    </section>
+
     <section class="panel">
       <div class="panel-header">
         <div class="panel-title">SHA-256 Blackbox Audit Log</div>
@@ -420,6 +466,7 @@
     </section>
   </div>
 
+  <script src="/assets/incident.js"></script>
   <script>
     const bleDot = document.getElementById("ble-dot");
     const bleStatusText = document.getElementById("ble-status-text");
@@ -457,7 +504,7 @@
       const ageMs = Date.now() - (data.received_at_ms || Date.now());
       const isLive = ageMs < 15000;
       bleDot.className = isLive ? "dot live" : "dot stale";
-      bleStatusText.textContent = isLive ? "BLE: LIVE" : "BLE: STALE";
+      bleStatusText.textContent = data.demo ? "BLE: SIMULATED" : isLive ? "BLE: LIVE" : "BLE: STALE";
 
       const modeName = pkt.mode_name || "UNKNOWN";
       modeBadge.textContent = "MODE: " + modeName;
@@ -504,12 +551,14 @@
         chainReason.textContent = data.reason || "Integrity check failed";
       }
 
-      logsTbody.innerHTML = records.map((rec) => {
-        const isBroken = !data.is_valid && data.broken_index === rec.index;
+      logsTbody.innerHTML = records.map((rec, position) => {
+        const isBroken = position === data.broken_position;
         const rowClass = isBroken ? ' class="broken-row"' : "";
         const tag = isBroken
           ? '<span class="status-tag fail">BROKEN</span>'
-          : '<span class="status-tag ok">VALID</span>';
+          : data.is_valid || position < data.broken_position
+            ? '<span class="status-tag ok">VALID</span>'
+            : '<span class="status-tag">UNCHECKED</span>';
         return "<tr" + rowClass + ">" +
           "<td>" + escapeHtml(rec.index) + "</td>" +
           "<td>" + escapeHtml(rec.timestamp_ms) + "</td>" +
@@ -525,13 +574,25 @@
 
     async function refresh() {
       try {
-        const [bleRes, logsRes] = await Promise.all([
+        const [bleRes, logsRes, mapRes, incidentRes] = await Promise.all([
           fetch("/api/ble/latest"),
-          fetch("/api/logs")
+          fetch("/api/logs"),
+          fetch("/api/tunnel"),
+          fetch("/api/incident")
         ]);
         if (bleRes.ok) renderBle(await bleRes.json());
-        if (logsRes.ok) renderLogs(await logsRes.json());
+        if (logsRes.ok) {
+          const logs = await logsRes.json();
+          renderLogs(logs);
+          renderReplay(logs);
+        }
+        if (mapRes.ok) renderTunnel(await mapRes.json());
+        if (incidentRes.ok) renderIncident(await incidentRes.json());
       } catch (err) {
+        renderTunnel({ observations: [] });
+        if (document.getElementById("tunnel-demo").getAttribute("aria-pressed") !== "true") {
+          document.getElementById("map-status").textContent = "Surface connection unavailable.";
+        }
         console.error("Refresh failed:", err);
       }
     }
@@ -565,12 +626,14 @@
           node_id: 0x53470001,
           seq: sampleSeq++,
           mode: isHandheld ? 1 : 0,
-          alert_flags: isHandheld ? 4 : 1,
+          alert_flags: isHandheld ? 9 : 1,
           mq4_delta: isHandheld ? 42 : 185,
           co_trend: isHandheld ? 120 : 310,
           peak_g_mg: isHandheld ? 2450 : 1015,
           uptime_s: 3600 + sampleSeq * 5,
-          event_count: 5
+          event_count: 5,
+          demo: true,
+          rssi: -64
         })
       });
       await refresh();
