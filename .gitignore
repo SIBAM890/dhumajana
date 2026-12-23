@@ -1,0 +1,40 @@
+# Arduino / ESP32 build & cache artifacts
+build/
+**/build/
+*.bin
+*.elf
+*.map
+*.hex
+*.ino.cpp
+*.partitions.bin
+*.bootloader.bin
+.arduino15/
+
+# Python bytecode, virtualenvs, and test/lint caches
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+
+# OS & editor metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.clangd/
+*.swp
+*.swo
+*~
+
+# Local runtime logs and forensic dumps
+*.log
+*.sqlite
+*.db
+blackbox_*.bin
