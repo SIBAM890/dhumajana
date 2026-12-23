@@ -129,7 +129,7 @@ make monitor PORT=/dev/ttyUSB0
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e surface/
+pip install -e 'surface[dev]'
 
 # Run unit and protocol tests
 make test
@@ -140,6 +140,29 @@ make serve
 # In a second terminal, start the 28-byte BLE beacon scanner
 make scan
 ```
+
+### Hackathon features
+
+1. **Tunnel map and replay.** Open the existing dashboard and click **Simulate movement** for the bench route. Use **Seed Demo Chain** to try the replay slider and **Simulate Tamper** to see the first failed record. For live proximity, place receivers at the mapped anchors and give each scanner its location with `--receiver-id portal`, `--receiver-id crosscut`, or `--receiver-id face`. Every scanner should point to the same `--server-url`. The map uses the strongest recent receiver for each node.
+2. **Incident Copilot.** Click **Inject Sample BLE** or send a live alert. The dashboard retrieves relevant references and displays a bench checklist. **Download incident report** includes the surface reception time, uploaded firmware timestamps, and records checked before any chain failure. No internet or model service is required for the default workflow. If a local Ollama model is available, set `STRATAGUARD_OLLAMA_MODEL` to its name before starting the surface server. The model can highlight a retrieved reference in the downloaded report.
+3. **Android Beacon Finder.** Build the debug APK from Windows PowerShell using JDK 17+, SDK Platform 36, and Android Build-Tools 36.0.0. Then install it on an Android 12+ phone, grant Nearby devices and precise location, and start scanning while the ESP32 is advertising. Enter the target node ID or use the first valid beacon. The app has a toggle for sound and vibration cues. Measured signal strength is a bench proximity cue.
+
+```powershell
+./android/beacon-finder/build.ps1
+```
+
+To index additional SOP PDFs, install `surface[pdf]`, set `STRATAGUARD_SOP_DIR` to a local directory, and place a `sources.json` file next to its PDFs. Each entry maps a PDF filename to a title and an HTTPS source. Files stay local and each citation links to the page that matched.
+
+```json
+{
+  "site-sop.pdf": {
+    "title": "Site emergency plan",
+    "url": "https://example.org/site-sop.pdf"
+  }
+}
+```
+
+The dashboard and finder are bench demonstration tools. Use the approved site plan and certified equipment for actual mine incidents.
 
 ---
 
