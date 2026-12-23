@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "strataguard-surface"
+version = "0.1.0"
+description = "StrataGuard Surface BLE telemetry receiver, blackbox hash-chain verifier, and engineering dashboard"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "pydantic>=2.8.0",
+    "bleak>=0.22.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "httpx>=0.27.0",
+]
+
+[project.scripts]
+strataguard-server = "strataguard_surface.server:main"
+strataguard-scanner = "strataguard_surface.ble_scanner:main"
+
+[tool.setuptools.packages.find]
+include = ["strataguard_surface*"]
+
+[tool.setuptools.package-data]
+strataguard_surface = ["static/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
