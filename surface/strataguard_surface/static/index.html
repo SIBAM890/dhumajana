@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StrataGuard Surface // Telemetry &amp; Blackbox Audit</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #121722;
+      --panel-alt: #161c2a;
+      --border: #252f42;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #3b82f6;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      padding: 24px;
+    }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding: 16px 20px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .brand h1 {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .brand span {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    .header-status {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .dot.live {
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
+    }
+
+    .dot.stale {
+      background: var(--warn);
+    }
+
+    .mode-badge {
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--muted);
+    }
+
+    .mode-badge.static {
+      color: var(--accent);
+      border-color: rgba(59, 130, 246, 0.45);
+      background: rgba(59, 130, 246, 0.12);
+    }
+
+    .mode-badge.handheld {
+      color: var(--warn);
+      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.12);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .card-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .card-value {
+      font-family: var(--mono);
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .card-sub {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel-alt);
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    button {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:hover {
+      background: #1f2737;
+      border-color: #3a4760;
+    }
+
+    button.primary {
+      border-color: rgba(59, 130, 246, 0.5);
+      color: #93c5fd;
+    }
+
+    button.danger {
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #fca5a5;
+    }
+
+    .chain-banner {
+      padding: 12px 20px;
+      font-family: var(--mono);
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .chain-banner.valid {
+      background: rgba(34, 197, 94, 0.08);
+      color: #86efac;
+    }
+
+    .chain-banner.invalid {
+      background: rgba(239, 68, 68, 0.12);
+      color: #fca5a5;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      background: rgba(11, 14, 20, 0.4);
+    }
+
+    tr.broken-row {
+      background: rgba(239, 68, 68, 0.14);
+    }
+
+    .hash-cell {
+      max-width: 180px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--muted);
+    }
+
+    .status-tag {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .status-tag.ok {
+      background: rgba(34, 197, 94, 0.15);
+      color: #86efac;
+    }
+
+    .status-tag.fail {
+      background: rgba(239, 68, 68, 0.2);
+      color: #fca5a5;
+    }
+
+    .empty-state {
+      padding: 32px 20px;
+      text-align: center;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+      padding: 12px 20px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      background: rgba(11, 14, 20, 0.35);
+    }
+
+    .meta-row strong {
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1>StrataGuard Surface</h1>
+        <span>BLE SurvivalPacket Receiver &amp; SHA-256 Blackbox Verifier</span>
+      </div>
+      <div class="header-status">
+        <div class="pill">
+          <span id="ble-dot" class="dot"></span>
+          <span id="ble-status-text">BLE: WAITING</span>
+        </div>
+        <div id="mode-badge" class="mode-badge">MODE: UNKNOWN</div>
+        <div class="pill">
+          <span id="alerts-text">ALERTS: NONE</span>
+        </div>
+      </div>
+    </header>
+
+    <section class="grid">
+      <div class="card">
+        <div class="card-label">Gas Telemetry (MQ-4 Delta)</div>
+        <div id="val-mq4" class="card-value">--</div>
+        <div class="card-sub">raw delta counts (int16)</div>
+      </div>
+      <div class="card">
+        <div class="card-label">CO Trend</div>
+        <div id="val-co" class="card-value">--</div>
+        <div class="card-sub">rolling trend units (uint16)</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Motion Peak Acceleration</div>
+        <div id="val-peak-g" class="card-value">--</div>
+        <div class="card-sub">milligravities (mg)</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Node &amp; Sequence</div>
+        <div id="val-node" class="card-value">--</div>
+        <div id="val-seq-sub" class="card-sub">seq: -- | uptime: -- | events: --</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title">SHA-256 Blackbox Audit Log</div>
+        <div class="controls">
+          <button id="btn-ble-sample" class="primary" type="button">Inject Sample BLE</button>
+          <button id="btn-seed" class="primary" type="button">Seed Demo Chain</button>
+          <button id="btn-tamper" class="danger" type="button">Simulate Tamper</button>
+          <button id="btn-reset" type="button">Reset</button>
+        </div>
+      </div>
+
+      <div id="chain-banner" class="chain-banner valid">
+        <span id="chain-status-label">CHAIN STATUS: EMPTY</span>
+        <span id="chain-reason">No blackbox records synced.</span>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Index</th>
+              <th>Timestamp (ms)</th>
+              <th>Event Type</th>
+              <th>Peak G (mg)</th>
+              <th>Mode</th>
+              <th>Prev Hash</th>
+              <th>Record Hash</th>
+              <th>Integrity</th>
+            </tr>
+          </thead>
+          <tbody id="logs-tbody">
+            <tr>
+              <td colspan="8" class="empty-state">No records synced. Use Seed Demo Chain or POST /api/sync.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="meta-row">
+        <span>Total Records: <strong id="meta-count">0</strong></span>
+        <span>Last BLE Raw Hex: <strong id="meta-hex">--</strong></span>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const bleDot = document.getElementById("ble-dot");
+    const bleStatusText = document.getElementById("ble-status-text");
+    const modeBadge = document.getElementById("mode-badge");
+    const alertsText = document.getElementById("alerts-text");
+    const valMq4 = document.getElementById("val-mq4");
+    const valCo = document.getElementById("val-co");
+    const valPeakG = document.getElementById("val-peak-g");
+    const valNode = document.getElementById("val-node");
+    const valSeqSub = document.getElementById("val-seq-sub");
+    const chainBanner = document.getElementById("chain-banner");
+    const chainStatusLabel = document.getElementById("chain-status-label");
+    const chainReason = document.getElementById("chain-reason");
+    const logsTbody = document.getElementById("logs-tbody");
+    const metaCount = document.getElementById("meta-count");
+    const metaHex = document.getElementById("meta-hex");
+
+    function renderBle(data) {
+      if (!data || !data.packet) {
+        bleDot.className = "dot";
+        bleStatusText.textContent = "BLE: WAITING";
+        modeBadge.className = "mode-badge";
+        modeBadge.textContent = "MODE: UNKNOWN";
+        alertsText.textContent = "ALERTS: NONE";
+        valMq4.textContent = "--";
+        valCo.textContent = "--";
+        valPeakG.textContent = "--";
+        valNode.textContent = "--";
+        valSeqSub.textContent = "seq: -- | uptime: -- | events: --";
+        metaHex.textContent = "--";
+        return;
+      }
+
+      const pkt = data.packet;
+      const ageMs = Date.now() - (data.received_at_ms || Date.now());
+      const isLive = ageMs < 15000;
+      bleDot.className = isLive ? "dot live" : "dot stale";
+      bleStatusText.textContent = isLive ? "BLE: LIVE" : "BLE: STALE";
+
+      const modeName = pkt.mode_name || "UNKNOWN";
+      modeBadge.textContent = "MODE: " + modeName;
+      modeBadge.className = "mode-badge " + (modeName === "STATIC" ? "static" : modeName === "HANDHELD" ? "handheld" : "");
+
+      const alerts = pkt.alerts && pkt.alerts.length ? pkt.alerts.join(", ") : "NONE";
+      alertsText.textContent = "ALERTS: " + alerts;
+
+      valMq4.textContent = String(pkt.mq4_delta);
+      valCo.textContent = String(pkt.co_trend);
+      valPeakG.textContent = String(pkt.peak_g_mg) + " mg";
+      valNode.textContent = "0x" + Number(pkt.node_id).toString(16).toUpperCase().padStart(8, "0");
+      valSeqSub.textContent = "seq: " + pkt.seq + " | uptime: " + pkt.uptime_s + "s | events: " + pkt.event_count;
+      metaHex.textContent = data.raw_hex || "--";
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderLogs(data) {
+      const records = data.records || [];
+      metaCount.textContent = String(records.length);
+
+      if (records.length === 0) {
+        chainBanner.className = "chain-banner valid";
+        chainStatusLabel.textContent = "CHAIN STATUS: EMPTY";
+        chainReason.textContent = "No blackbox records synced.";
+        logsTbody.innerHTML = '<tr><td colspan="8" class="empty-state">No records synced. Use Seed Demo Chain or POST /api/sync.</td></tr>';
+        return;
+      }
+
+      if (data.is_valid) {
+        chainBanner.className = "chain-banner valid";
+        chainStatusLabel.textContent = "CHAIN STATUS: VERIFIED";
+        chainReason.textContent = data.reason || "All SHA-256 links valid";
+      } else {
+        chainBanner.className = "chain-banner invalid";
+        chainStatusLabel.textContent = "CHAIN STATUS: TAMPER DETECTED (INDEX " + data.broken_index + ")";
+        chainReason.textContent = data.reason || "Integrity check failed";
+      }
+
+      logsTbody.innerHTML = records.map((rec) => {
+        const isBroken = !data.is_valid && data.broken_index === rec.index;
+        const rowClass = isBroken ? ' class="broken-row"' : "";
+        const tag = isBroken
+          ? '<span class="status-tag fail">BROKEN</span>'
+          : '<span class="status-tag ok">VALID</span>';
+        return "<tr" + rowClass + ">" +
+          "<td>" + escapeHtml(rec.index) + "</td>" +
+          "<td>" + escapeHtml(rec.timestamp_ms) + "</td>" +
+          "<td>" + escapeHtml(rec.event_type) + "</td>" +
+          "<td>" + escapeHtml(rec.peak_g_mg) + "</td>" +
+          "<td>" + escapeHtml(rec.mode) + "</td>" +
+          '<td class="hash-cell" title="' + escapeHtml(rec.prev_hash) + '">' + escapeHtml(rec.prev_hash) + "</td>" +
+          '<td class="hash-cell" title="' + escapeHtml(rec.hash) + '">' + escapeHtml(rec.hash) + "</td>" +
+          "<td>" + tag + "</td>" +
+          "</tr>";
+      }).join("");
+    }
+
+    async function refresh() {
+      try {
+        const [bleRes, logsRes] = await Promise.all([
+          fetch("/api/ble/latest"),
+          fetch("/api/logs")
+        ]);
+        if (bleRes.ok) renderBle(await bleRes.json());
+        if (logsRes.ok) renderLogs(await logsRes.json());
+      } catch (err) {
+        console.error("Refresh failed:", err);
+      }
+    }
+
+    document.getElementById("btn-seed").addEventListener("click", async () => {
+      await fetch("/api/demo/seed", { method: "POST" });
+      await refresh();
+    });
+
+    document.getElementById("btn-tamper").addEventListener("click", async () => {
+      const res = await fetch("/api/tamper-simulate", { method: "POST" });
+      if (res.status === 400) {
+        await fetch("/api/demo/seed", { method: "POST" });
+        await fetch("/api/tamper-simulate", { method: "POST" });
+      }
+      await refresh();
+    });
+
+    document.getElementById("btn-reset").addEventListener("click", async () => {
+      await fetch("/api/reset", { method: "POST" });
+      await refresh();
+    });
+
+    let sampleSeq = 1;
+    document.getElementById("btn-ble-sample").addEventListener("click", async () => {
+      const isHandheld = sampleSeq % 2 === 0;
+      await fetch("/api/ble/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          node_id: 0x53470001,
+          seq: sampleSeq++,
+          mode: isHandheld ? 1 : 0,
+          alert_flags: isHandheld ? 4 : 1,
+          mq4_delta: isHandheld ? 42 : 185,
+          co_trend: isHandheld ? 120 : 310,
+          peak_g_mg: isHandheld ? 2450 : 1015,
+          uptime_s: 3600 + sampleSeq * 5,
+          event_count: 5
+        })
+      });
+      await refresh();
+    });
+
+    refresh();
+    setInterval(refresh, 1500);
+  </script>
+</body>
+</html>
