@@ -10,22 +10,32 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
-from pydantic import ValidationError
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ValidationError
+from starlette.concurrency import run_in_threadpool
 
+from strataguard_surface.incident import build_incident, load_references, render_report
 from strataguard_surface.protocol import (
     GENESIS_HASH,
     BlackboxRecord,
-    Mode,
     PacketError,
     SurvivalPacket,
     compute_record_hash,
     decode_packet,
     encode_packet,
+    inspect_chain,
     verify_chain,
 )
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+RECEIVERS = ("portal", "crosscut", "face")
+
+
+class ReceiverMetadata(BaseModel):
+    rssi: int | None = Field(default=None, strict=True, ge=-127, le=20)
+    receiver_id: str | None = Field(default=None, max_length=40, pattern=r"^[a-z0-9_-]+$")
+    demo: bool = Field(default=False, strict=True)
 
 
 @dataclass
@@ -34,7 +44,10 @@ class SurfaceState:
 
     records: list[BlackboxRecord] = field(default_factory=list)
     latest_ble: dict[str, Any] | None = None
+    latest_alert: dict[str, Any] | None = None
     ble_packets_received: int = 0
+    observations: dict[tuple[int, str | None], dict[str, Any]] = field(default_factory=dict)
+    record_origin: str = "empty"
 
 
 def _build_demo_chain() -> list[BlackboxRecord]:
@@ -124,7 +137,9 @@ def create_app() -> FastAPI:
     """Create and configure the StrataGuard Surface FastAPI application."""
     application = FastAPI(title="StrataGuard Surface", version="0.1.0")
     state = SurfaceState()
+    references = load_references()
     application.state.surface = state
+    application.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 
     @application.get("/", include_in_schema=False)
     async def index() -> FileResponse:
@@ -142,6 +157,7 @@ def create_app() -> FastAPI:
     @application.post("/api/sync")
     async def sync_logs(records: list[BlackboxRecord]) -> dict[str, Any]:
         state.records = [rec.model_copy() for rec in records]
+        state.record_origin = "uploaded" if records else "empty"
         is_valid, broken_index, reason = verify_chain(state.records)
         return {
             "count": len(state.records),
@@ -152,12 +168,14 @@ def create_app() -> FastAPI:
 
     @application.get("/api/logs")
     async def get_logs() -> dict[str, Any]:
-        is_valid, broken_index, reason = verify_chain(state.records)
+        is_valid, broken_index, broken_position, reason = inspect_chain(state.records)
         return {
             "records": [rec.model_dump() for rec in state.records],
             "count": len(state.records),
             "is_valid": is_valid,
             "broken_index": broken_index,
+            "broken_position": broken_position,
+            "origin": state.record_origin,
             "reason": reason,
         }
 
@@ -196,15 +214,29 @@ def create_app() -> FastAPI:
 
     @application.post("/api/ble/ingest")
     async def ble_ingest(payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            metadata = ReceiverMetadata.model_validate(payload)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail="Invalid BLE receiver metadata") from exc
         packet, raw = _decode_ble_payload(payload)
         received_at_ms = int(time.time() * 1000)
         entry = {
             "received_at_ms": received_at_ms,
             "raw_hex": raw.hex(),
             "packet": packet.to_telemetry_dict(),
+            **metadata.model_dump(),
         }
         state.latest_ble = entry
+        if packet.alert_flags & 0x0F:
+            state.latest_alert = entry
         state.ble_packets_received += 1
+        if not metadata.demo:
+            key = (packet.node_id, metadata.receiver_id)
+            state.observations.pop(key, None)
+            state.observations[key] = entry
+            # shortcut: retain 64 recent node/receiver pairs for the bench map.
+            if len(state.observations) > 64:
+                del state.observations[next(iter(state.observations))]
         return {"status": "ingested", **entry}
 
     @application.get("/api/ble/latest")
@@ -213,9 +245,43 @@ def create_app() -> FastAPI:
             return {"status": "no_data", "packet": None}
         return {"status": "ok", **state.latest_ble}
 
+    @application.get("/api/tunnel")
+    async def tunnel() -> dict[str, Any]:
+        now_ms = int(time.time() * 1000)
+        return {
+            "receivers": RECEIVERS,
+            "observations": [
+                entry for entry in state.observations.values()
+                if now_ms - entry["received_at_ms"] < 15_000
+            ],
+        }
+
+    @application.get("/api/incident")
+    async def incident() -> dict[str, Any]:
+        return build_incident(
+            state.latest_alert or state.latest_ble,
+            state.records, state.record_origin, references, int(time.time() * 1000),
+        )
+
+    @application.get("/api/incident/report")
+    async def incident_report() -> PlainTextResponse:
+        now_ms = int(time.time() * 1000)
+        entry = state.latest_alert or state.latest_ble
+        records = [record.model_copy() for record in state.records]
+        details = build_incident(entry, records, state.record_origin, references, now_ms)
+        report = await run_in_threadpool(render_report, details, entry, records, now_ms)
+        return PlainTextResponse(
+            report,
+            headers={
+                "Content-Disposition": 'attachment; filename="strataguard-incident.txt"',
+                "Cache-Control": "no-store",
+            },
+        )
+
     @application.post("/api/demo/seed")
     async def demo_seed() -> dict[str, Any]:
         state.records = _build_demo_chain()
+        state.record_origin = "demo"
         is_valid, broken_index, reason = verify_chain(state.records)
         return {
             "count": len(state.records),
@@ -228,7 +294,10 @@ def create_app() -> FastAPI:
     async def reset_state() -> dict[str, str]:
         state.records.clear()
         state.latest_ble = None
+        state.latest_alert = None
         state.ble_packets_received = 0
+        state.observations.clear()
+        state.record_origin = "empty"
         return {"status": "reset"}
 
     return application
