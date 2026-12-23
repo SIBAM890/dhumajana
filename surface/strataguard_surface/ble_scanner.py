@@ -53,10 +53,12 @@ def extract_survival_packet(
     return None
 
 
-def post_packet_to_server(server_url: str, raw: bytes) -> dict[str, Any]:
+def post_packet_to_server(
+    server_url: str, raw: bytes, rssi: int | None = None, receiver_id: str | None = None
+) -> dict[str, Any]:
     """Post a raw 28-byte SurvivalPacket as hex to the StrataGuard Surface server."""
     url = f"{server_url.rstrip('/')}/api/ble/ingest"
-    body = json.dumps({"hex": raw.hex()}).encode("utf-8")
+    body = json.dumps({"hex": raw.hex(), "rssi": rssi, "receiver_id": receiver_id}).encode("utf-8")
     req = urllib.request.Request(
         url,
         data=body,
@@ -72,6 +74,7 @@ async def scan_loop(
     stdout_only: bool = False,
     duration_s: float | None = None,
     on_packet: Callable[[SurvivalPacket, bytes], None] | None = None,
+    receiver_id: str | None = None,
 ) -> None:
     """Run async bleak scanner for StrataGuard BLE advertisements."""
     if BleakScanner is None:
@@ -80,6 +83,7 @@ async def scan_loop(
         )
 
     last_seq_by_node: dict[int, int] = {}
+    pending: asyncio.Queue[tuple[SurvivalPacket, bytes, int | None]] = asyncio.Queue(maxsize=32)
 
     def _detection_callback(device: Any, adv_data: Any) -> None:
         extracted = extract_survival_packet(
@@ -105,18 +109,23 @@ async def scan_loop(
             print(json.dumps(telemetry), flush=True)
             return
 
-        try:
-            post_packet_to_server(server_url, raw)
-            print(
-                f"[BLE] node=0x{packet.node_id:08X} seq={packet.seq} "
-                f"mode={telemetry['mode_name']} -> {server_url}",
-                flush=True,
-            )
-        except urllib.error.URLError as exc:
-            print(f"[BLE] server post failed: {exc}", flush=True)
+        # shortcut: favor fresh telemetry when the surface falls behind.
+        if pending.full():
+            pending.get_nowait()
+        pending.put_nowait((packet, raw, telemetry["rssi"]))
+
+    async def forward_packets(url: str) -> None:
+        while True:
+            packet, raw, rssi = await pending.get()
+            try:
+                await asyncio.to_thread(post_packet_to_server, url, raw, rssi, receiver_id)
+                print(f"[BLE] node=0x{packet.node_id:08X} seq={packet.seq} -> {url}", flush=True)
+            except (OSError, ValueError) as exc:
+                print(f"[BLE] server post failed: {exc}", flush=True)
 
     scanner = BleakScanner(detection_callback=_detection_callback)
     await scanner.start()
+    task = asyncio.create_task(forward_packets(server_url)) if server_url and not stdout_only else None
     try:
         if duration_s is not None:
             await asyncio.sleep(duration_s)
@@ -124,7 +133,12 @@ async def scan_loop(
             while True:
                 await asyncio.sleep(1.0)
     finally:
-        await scanner.stop()
+        try:
+            await scanner.stop()
+        finally:
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
 
 
 def main() -> None:
@@ -140,6 +154,7 @@ def main() -> None:
         action="store_true",
         help="Print decoded JSON packets to stdout instead of posting to server",
     )
+    parser.add_argument("--receiver-id", help="Map anchor for this scanner: portal, crosscut, or face")
     parser.add_argument(
         "--duration",
         type=float,
@@ -152,6 +167,7 @@ def main() -> None:
             server_url=args.server_url,
             stdout_only=args.stdout_only,
             duration_s=args.duration,
+            receiver_id=args.receiver_id,
         )
     )
 

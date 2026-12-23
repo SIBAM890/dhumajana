@@ -32,7 +32,8 @@ class AlertFlag(IntFlag):
     GAS_ALERT = 1 << 0
     CO_ALERT = 1 << 1
     IMPACT_ALERT = 1 << 2
-    TAMPER_ALERT = 1 << 3
+    MOTIONLESS_SOS = 1 << 3
+    TAMPER_ALERT = MOTIONLESS_SOS
 
 
 class PacketError(ValueError):
@@ -235,8 +236,16 @@ def verify_chain(
 
     Returns (is_valid, broken_index, reason).
     """
+    valid, index, _, reason = inspect_chain(records)
+    return valid, index, reason
+
+
+def inspect_chain(
+    records: Sequence[BlackboxRecord | dict[str, Any]],
+) -> tuple[bool, int | None, int | None, str]:
+    """Include the failing row position for callers that render the original list."""
     if not records:
-        return True, None, "Empty chain"
+        return True, None, None, "Empty chain"
 
     expected_prev_hash = GENESIS_HASH
     for expected_index, raw_record in enumerate(records):
@@ -250,6 +259,7 @@ def verify_chain(
             return (
                 False,
                 rec.index,
+                expected_index,
                 f"Index mismatch: expected {expected_index}, got {rec.index}",
             )
 
@@ -257,6 +267,7 @@ def verify_chain(
             return (
                 False,
                 rec.index,
+                expected_index,
                 f"Broken prev_hash link at index {rec.index}",
             )
 
@@ -272,9 +283,10 @@ def verify_chain(
             return (
                 False,
                 rec.index,
+                expected_index,
                 f"Hash mismatch at index {rec.index} (record tampered)",
             )
 
         expected_prev_hash = rec.hash
 
-    return True, None, f"Chain verified ({len(records)} records)"
+    return True, None, None, f"Chain verified ({len(records)} records)"
