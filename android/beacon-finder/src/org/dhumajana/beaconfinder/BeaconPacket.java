@@ -2,19 +2,58 @@ package org.dhumajana.beaconfinder;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
 
 final class BeaconPacket {
     static final int COMPANY_ID = 0x5347;
+    static final int FLAG_MQ4_SURGE = 1 << 0;
+    static final int FLAG_CO_WOBBLE = 1 << 1;
+    static final int FLAG_SHOCK = 1 << 2;
+    static final int FLAG_MOTIONLESS_SOS = 1 << 3;
+
     final long nodeId;
     final long sequence;
     final int mode;
     final int flags;
+    final int mq4Delta;
+    final int coTrend;
+    final int peakGMg;
+    final long uptimeS;
+    final int eventCount;
 
     private BeaconPacket(ByteBuffer bytes) {
         nodeId = Integer.toUnsignedLong(bytes.getInt(2));
         sequence = Integer.toUnsignedLong(bytes.getInt(6));
         mode = Byte.toUnsignedInt(bytes.get(10));
         flags = Byte.toUnsignedInt(bytes.get(11));
+        mq4Delta = bytes.getShort(12);
+        coTrend = Short.toUnsignedInt(bytes.getShort(14));
+        peakGMg = Short.toUnsignedInt(bytes.getShort(16));
+        uptimeS = Integer.toUnsignedLong(bytes.getInt(18));
+        eventCount = Short.toUnsignedInt(bytes.getShort(22));
+    }
+
+    String modeLabel() {
+        return mode == 1 ? "HANDHELD" : mode == 0 ? "STATIC" : "UNKNOWN(" + mode + ")";
+    }
+
+    List<String> decodedFlags() {
+        List<String> out = new ArrayList<>();
+        if ((flags & FLAG_MQ4_SURGE) != 0) out.add("MQ4_SURGE");
+        if ((flags & FLAG_CO_WOBBLE) != 0) out.add("CO_WOBBLE");
+        if ((flags & FLAG_SHOCK) != 0) out.add("SHOCK");
+        if ((flags & FLAG_MOTIONLESS_SOS) != 0) out.add("MOTIONLESS_SOS");
+        return out;
+    }
+
+    String flagsSummary() {
+        List<String> list = decodedFlags();
+        return list.isEmpty() ? "NONE" : String.join(" | ", list);
+    }
+
+    boolean isScbaLockout() {
+        return (flags & FLAG_MOTIONLESS_SOS) != 0 && (flags & (FLAG_MQ4_SURGE | FLAG_CO_WOBBLE)) != 0;
     }
 
     static BeaconPacket decodeManufacturerData(byte[] payload) {
