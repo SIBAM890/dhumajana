@@ -11,7 +11,7 @@ class BlackboxLogger {
   bool begin();
 
   // Append a hash-chained event record to LittleFS as a JSON line.
-  bool appendEvent(uint32_t timestampMs, const char* eventType, uint16_t peakGMg, uint8_t mode);
+  bool appendEvent(uint32_t timestampMs, const char* eventType, uint16_t peakGMg, uint8_t mode, uint32_t nodeId);
 
   // Export all stored JSON-line records as a single JSON array string.
   String exportJson() const;
@@ -29,6 +29,7 @@ class BlackboxLogger {
   static String computeSha256Hex(const String& input);
   static String genesisHash();
   static bool extractJsonStringField(const String& jsonLine, const char* fieldName, String& outValue);
+  static bool extractJsonUIntField(const String& jsonLine, const char* fieldName, uint32_t& outValue);
 };
 
 #endif  // STRATAGUARD_BLACKBOX_H

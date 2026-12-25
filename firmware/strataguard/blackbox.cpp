@@ -68,6 +68,27 @@ bool BlackboxLogger::extractJsonStringField(const String& jsonLine, const char* 
   return true;
 }
 
+bool BlackboxLogger::extractJsonUIntField(const String& jsonLine, const char* fieldName, uint32_t& outValue) {
+  String key = String("\"") + fieldName + "\":";
+  int startIdx = jsonLine.indexOf(key);
+  if (startIdx < 0) {
+    return false;
+  }
+  startIdx += key.length();
+  while (startIdx < static_cast<int>(jsonLine.length()) && jsonLine[startIdx] == ' ') {
+    startIdx++;
+  }
+  if (startIdx >= static_cast<int>(jsonLine.length()) || !isDigit(jsonLine[startIdx])) {
+    return false;
+  }
+  int endIdx = startIdx;
+  while (endIdx < static_cast<int>(jsonLine.length()) && isDigit(jsonLine[endIdx])) {
+    endIdx++;
+  }
+  outValue = static_cast<uint32_t>(strtoul(jsonLine.substring(startIdx, endIdx).c_str(), nullptr, 10));
+  return true;
+}
+
 bool BlackboxLogger::begin() {
   if (!LittleFS.begin(true)) {
     return false;
@@ -85,29 +106,39 @@ bool BlackboxLogger::begin() {
     return false;
   }
 
+  uint32_t lineCount = 0;
+  uint32_t maxNextIndex = 0;
   while (file.available()) {
     String line = file.readStringUntil('\n');
     line.trim();
     if (line.length() == 0) {
       continue;
     }
+    lineCount++;
+    uint32_t parsedIndex = 0;
+    if (extractJsonUIntField(line, "index", parsedIndex) && parsedIndex + 1U > maxNextIndex) {
+      maxNextIndex = parsedIndex + 1U;
+    }
     String parsedHash;
     if (extractJsonStringField(line, "hash", parsedHash) && parsedHash.length() == 64) {
       m_lastHash = parsedHash;
-      m_eventCount++;
     }
   }
   file.close();
+
+  uint32_t nextIdx = (maxNextIndex > lineCount) ? maxNextIndex : lineCount;
+  m_eventCount = (nextIdx > 65535U) ? 65535U : static_cast<uint16_t>(nextIdx);
   return true;
 }
 
-bool BlackboxLogger::appendEvent(uint32_t timestampMs, const char* eventType, uint16_t peakGMg, uint8_t mode) {
+bool BlackboxLogger::appendEvent(uint32_t timestampMs, const char* eventType, uint16_t peakGMg, uint8_t mode, uint32_t nodeId) {
   uint32_t idx = m_eventCount;
   String canonical = String(idx) + "|" +
                      String(timestampMs) + "|" +
                      eventType + "|" +
                      String(peakGMg) + "|" +
                      String(mode) + "|" +
+                     String(nodeId) + "|" +
                      m_lastHash;
 
   String currentHash = computeSha256Hex(canonical);
@@ -117,6 +148,7 @@ bool BlackboxLogger::appendEvent(uint32_t timestampMs, const char* eventType, ui
                     ",\"event_type\":\"" + eventType + "\"" +
                     ",\"peak_g_mg\":" + String(peakGMg) +
                     ",\"mode\":" + String(mode) +
+                    ",\"node_id\":" + String(nodeId) +
                     ",\"prev_hash\":\"" + m_lastHash + "\"" +
                     ",\"hash\":\"" + currentHash + "\"}";
 
@@ -205,11 +237,20 @@ bool BlackboxLogger::simulateTamper() {
     return false;
   }
 
-  File writeFile = LittleFS.open(BLACKBOX_FILE_PATH, FILE_WRITE);
+  String tmpPath = String(BLACKBOX_FILE_PATH) + ".tmp";
+  File writeFile = LittleFS.open(tmpPath, FILE_WRITE);
   if (!writeFile) {
     return false;
   }
-  writeFile.print(contents);
+  size_t written = writeFile.print(contents);
   writeFile.close();
+  if (written != contents.length()) {
+    LittleFS.remove(tmpPath);
+    return false;
+  }
+  if (!LittleFS.rename(tmpPath, BLACKBOX_FILE_PATH)) {
+    LittleFS.remove(tmpPath);
+    return false;
+  }
   return true;
 }

@@ -40,6 +40,7 @@ constexpr uint8_t  BASELINE_AVG_SAMPLES      = 16;
 constexpr int16_t  MQ4_SURGE_DELTA_ADC       = 350;
 constexpr int16_t  MQ4_ROR_STEP_ADC          = 120;  // Rapid step rise per window
 constexpr uint32_t MQ4_ROR_WINDOW_MS         = 2000;
+constexpr uint32_t MQ4_SURGE_HOLD_MS         = 3000;
 
 // MQ-7 (CO) cumulative trend & wobble AND-gate (in HANDHELD mode)
 constexpr uint16_t CO_TREND_THRESHOLD        = 1500;
@@ -75,5 +76,6 @@ constexpr uint32_t ALERT_1HZ_OFF_MS          = 500;
 // Blackbox Storage Constants
 // ============================================================================
 constexpr char     BLACKBOX_FILE_PATH[]      = "/blackbox.jsonl";
+constexpr uint32_t EVENT_LOG_COOLDOWN_MS     = 5000;
 
 #endif  // STRATAGUARD_CONFIG_H

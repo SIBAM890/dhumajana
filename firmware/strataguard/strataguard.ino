@@ -16,6 +16,7 @@ WebServer      g_server(WEB_SERVER_PORT);
 
 bool     g_wifiEnabled = false;
 bool     g_serverStarted = false;
+uint32_t g_wifiConnectStartMs = 0;
 uint32_t g_nodeId = 0;
 
 // Mode switch state
@@ -29,6 +30,7 @@ int32_t  g_mq7Baseline = 0;
 int32_t  g_mq4WindowRef = 0;
 uint32_t g_mq4WindowMs = 0;
 int16_t  g_mq4Delta = 0;
+uint32_t g_mq4SurgeUntilMs = 0;
 uint16_t g_coTrend = 0;
 
 // MPU-6050 & motion state
@@ -37,9 +39,18 @@ uint16_t g_prevAccelMg = 1000;
 uint16_t g_peakGMg = 1000;
 uint32_t g_lastSampleMs = 0;
 uint32_t g_lastShockMs = 0;
+bool     g_shockLogged = false;
 uint32_t g_shockAlertUntilMs = 0;
 uint32_t g_motionlessStartMs = 0;
 uint32_t g_lastWobbleMs = 0;
+
+// Per-type blackbox event log cooldown state
+uint32_t g_lastMq4LogMs = 0;
+bool     g_mq4Logged = false;
+uint32_t g_lastCoWobbleLogMs = 0;
+bool     g_coWobbleLogged = false;
+uint32_t g_lastSosLogMs = 0;
+bool     g_sosLogged = false;
 
 uint32_t deriveNodeId() {
   uint64_t mac = ESP.getEfuseMac();
@@ -48,8 +59,28 @@ uint32_t deriveNodeId() {
 
 bool initMpu6050() {
   Wire.beginTransmission(MPU_ADDR);
+  Wire.write(0x75);  // WHO_AM_I
+  if (Wire.endTransmission(false) != 0) {
+    return false;
+  }
+  if (Wire.requestFrom(MPU_ADDR, static_cast<uint8_t>(1), static_cast<uint8_t>(true)) != 1) {
+    return false;
+  }
+  uint8_t whoAmI = Wire.read();
+  if (whoAmI != 0x68 && whoAmI != 0x70 && whoAmI != 0x98) {
+    return false;
+  }
+
+  Wire.beginTransmission(MPU_ADDR);
   Wire.write(0x6B);  // PWR_MGMT_1
   Wire.write(0x00);  // Wake up MPU-6050
+  if (Wire.endTransmission(true) != 0) {
+    return false;
+  }
+
+  Wire.beginTransmission(MPU_ADDR);
+  Wire.write(0x1C);  // ACCEL_CONFIG
+  Wire.write(0x10);  // +-8g full scale (4096 LSB/g)
   return Wire.endTransmission(true) == 0;
 }
 
@@ -69,9 +100,9 @@ bool readMpuAccelMg(uint16_t& outAccelMg) {
   int16_t ay = static_cast<int16_t>((Wire.read() << 8) | Wire.read());
   int16_t az = static_cast<int16_t>((Wire.read() << 8) | Wire.read());
 
-  float gx = static_cast<float>(ax) / 16384.0f;
-  float gy = static_cast<float>(ay) / 16384.0f;
-  float gz = static_cast<float>(az) / 16384.0f;
+  float gx = static_cast<float>(ax) / 4096.0f;
+  float gy = static_cast<float>(ay) / 4096.0f;
+  float gz = static_cast<float>(az) / 4096.0f;
   float magG = sqrtf(gx * gx + gy * gy + gz * gz);
 
   uint32_t mg = static_cast<uint32_t>(magG * 1000.0f);
@@ -92,6 +123,7 @@ void zeroGasBaselines() {
   g_mq4WindowRef = g_mq4Baseline;
   g_mq4WindowMs = millis();
   g_mq4Delta = 0;
+  g_mq4SurgeUntilMs = 0;
   g_coTrend = 0;
 
   Serial.printf("[CAL] Baselines zeroed: MQ4=%ld MQ7=%ld\n",
@@ -138,21 +170,43 @@ void setupWebServer() {
   Serial.println(WiFi.localIP());
 }
 
+void disableWifiSync(const char* logMessage) {
+  g_wifiEnabled = false;
+  if (g_serverStarted) {
+    g_server.stop();
+    g_serverStarted = false;
+  }
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  Serial.println(logMessage);
+}
+
 void toggleWifiSync() {
-  g_wifiEnabled = !g_wifiEnabled;
-  if (g_wifiEnabled) {
+  if (!g_wifiEnabled) {
+    g_wifiEnabled = true;
+    g_wifiConnectStartMs = millis();
     bleBeaconStop();
     WiFi.mode(WIFI_STA);
     WiFi.begin(WIFI_SSID, WIFI_PASS);
     Serial.printf("[WIFI] Sync test ON: connecting to %s\n", WIFI_SSID);
   } else {
-    if (g_serverStarted) {
-      g_server.stop();
-      g_serverStarted = false;
-    }
-    WiFi.disconnect(true);
-    WiFi.mode(WIFI_OFF);
-    Serial.println("[WIFI] Sync test OFF: BLE beacon resumed");
+    disableWifiSync("[WIFI] Sync test OFF: BLE beacon resumed");
+  }
+}
+
+void logHazardEventWithCooldown(const char* eventType,
+                                uint16_t peakGMg,
+                                uint32_t nowMs,
+                                uint32_t cooldownMs,
+                                uint32_t& lastLogMs,
+                                bool& hasLogged) {
+  if (hasLogged && (nowMs - lastLogMs < cooldownMs)) {
+    return;
+  }
+  lastLogMs = nowMs;
+  hasLogged = true;
+  if (g_blackbox.appendEvent(nowMs, eventType, peakGMg, static_cast<uint8_t>(g_mode), g_nodeId)) {
+    Serial.printf("[BLACKBOX] Logged %s peak=%u mg\n", eventType, peakGMg);
   }
 }
 
@@ -192,6 +246,7 @@ void setup() {
 
   pinMode(SWITCH_PIN, INPUT_PULLUP);
   analogReadResolution(12);
+  analogSetAttenuation(ADC_11db);
 
   alertsInit();
 
@@ -223,6 +278,9 @@ void loop() {
 
   // Manage Wi-Fi & HTTP sync server
   bool wifiOnline = g_wifiEnabled && (WiFi.status() == WL_CONNECTED);
+  if (g_wifiEnabled && !wifiOnline && (nowMs - g_wifiConnectStartMs >= WIFI_CONNECT_TIMEOUT_MS)) {
+    disableWifiSync("[WIFI] Connect timeout: falling back to BLE beacon");
+  }
   if (wifiOnline) {
     if (!g_serverStarted) {
       setupWebServer();
@@ -242,8 +300,12 @@ void loop() {
     long rawDelta4 = mq4Raw - g_mq4Baseline;
     g_mq4Delta = static_cast<int16_t>(constrain(rawDelta4, -32768L, 32767L));
 
-    bool mq4Surge = (g_mq4Delta >= MQ4_SURGE_DELTA_ADC) ||
-                    ((mq4Raw - g_mq4WindowRef) >= MQ4_ROR_STEP_ADC);
+    bool mq4SurgeRaw = (g_mq4Delta >= MQ4_SURGE_DELTA_ADC) ||
+                       ((mq4Raw - g_mq4WindowRef) >= MQ4_ROR_STEP_ADC);
+    if (mq4SurgeRaw) {
+      g_mq4SurgeUntilMs = nowMs + MQ4_SURGE_HOLD_MS;
+    }
+    bool mq4Surge = (nowMs < g_mq4SurgeUntilMs);
     if (nowMs - g_mq4WindowMs >= MQ4_ROR_WINDOW_MS) {
       g_mq4WindowMs = nowMs;
       g_mq4WindowRef = mq4Raw;
@@ -255,6 +317,12 @@ void loop() {
       g_coTrend = (nextTrend > 65535U) ? 65535U : static_cast<uint16_t>(nextTrend);
     } else if (g_coTrend > 0) {
       g_coTrend--;
+    }
+
+    // Reset g_peakGMg when shock hold expires
+    if (g_shockAlertUntilMs != 0 && nowMs >= g_shockAlertUntilMs) {
+      g_shockAlertUntilMs = 0;
+      g_peakGMg = g_prevAccelMg;
     }
 
     // 2. Read MPU-6050 acceleration
@@ -273,11 +341,15 @@ void loop() {
         g_lastWobbleMs = nowMs;
       }
 
-      if (accelMg >= SHOCK_THRESHOLD_MG && (nowMs - g_lastShockMs >= SHOCK_COOLDOWN_MS)) {
-        g_lastShockMs = nowMs;
+      if (accelMg >= SHOCK_THRESHOLD_MG &&
+          (!g_shockLogged || (nowMs - g_lastShockMs >= SHOCK_COOLDOWN_MS))) {
         g_shockAlertUntilMs = nowMs + SHOCK_ALERT_HOLD_MS;
-        g_blackbox.appendEvent(nowMs, "VIBRATION_EVENT", accelMg, static_cast<uint8_t>(g_mode));
-        Serial.printf("[SHOCK] Logged VIBRATION_EVENT peak=%u mg\n", accelMg);
+        logHazardEventWithCooldown("VIBRATION_EVENT",
+                                   accelMg,
+                                   nowMs,
+                                   SHOCK_COOLDOWN_MS,
+                                   g_lastShockMs,
+                                   g_shockLogged);
       }
 
       if (g_mode == DeviceMode::HANDHELD) {
@@ -287,17 +359,31 @@ void loop() {
       } else {
         g_motionlessStartMs = nowMs;
       }
+    } else {
+      g_motionlessStartMs = nowMs;
     }
 
-    // 3. Evaluate alert flags
+    // 3. Evaluate alert flags and log all hazard events with per-type cooldowns
     uint8_t flags = 0;
     if (mq4Surge) {
       flags |= ALERT_FLAG_MQ4_SURGE;
+      logHazardEventWithCooldown("MQ4_SURGE",
+                                 g_peakGMg,
+                                 nowMs,
+                                 EVENT_LOG_COOLDOWN_MS,
+                                 g_lastMq4LogMs,
+                                 g_mq4Logged);
     }
     if (g_mode == DeviceMode::HANDHELD &&
         g_coTrend >= CO_TREND_THRESHOLD &&
         (nowMs - g_lastWobbleMs <= WOBBLE_HOLD_MS)) {
       flags |= ALERT_FLAG_CO_WOBBLE;
+      logHazardEventWithCooldown("CO_WOBBLE",
+                                 g_peakGMg,
+                                 nowMs,
+                                 EVENT_LOG_COOLDOWN_MS,
+                                 g_lastCoWobbleLogMs,
+                                 g_coWobbleLogged);
     }
     if (nowMs < g_shockAlertUntilMs) {
       flags |= ALERT_FLAG_SHOCK;
@@ -306,6 +392,12 @@ void loop() {
         g_mpuReady &&
         (nowMs - g_motionlessStartMs >= MOTIONLESS_SOS_MS)) {
       flags |= ALERT_FLAG_MOTIONLESS_SOS;
+      logHazardEventWithCooldown("MOTIONLESS_SOS",
+                                 g_peakGMg,
+                                 nowMs,
+                                 EVENT_LOG_COOLDOWN_MS,
+                                 g_lastSosLogMs,
+                                 g_sosLogged);
     }
 
     s_alertFlags = flags;
@@ -314,7 +406,7 @@ void loop() {
   // 4. Non-blocking alert state machine
   alertsUpdate(s_alertFlags, g_mode, nowMs);
 
-  // 5. BLE survival beacon when Wi-Fi is offline
+  // 5. BLE survival beacon when Wi-Fi is disabled
   SurvivalPacket pkt = {};
   pkt.mode        = static_cast<uint8_t>(g_mode);
   pkt.alert_flags = s_alertFlags;
@@ -324,5 +416,5 @@ void loop() {
   pkt.uptime_s    = nowMs / 1000U;
   pkt.event_count = g_blackbox.getEventCount();
 
-  bleBeaconUpdate(wifiOnline, nowMs, pkt);
+  bleBeaconUpdate(g_wifiEnabled, nowMs, pkt);
 }
