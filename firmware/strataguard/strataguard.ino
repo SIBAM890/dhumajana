@@ -316,26 +316,38 @@ void loop() {
     int32_t mq4Raw = analogRead(MQ4_PIN);
     int32_t mq7Raw = analogRead(MQ7_PIN);
 
-    long rawDelta4 = mq4Raw - g_mq4Baseline;
-    g_mq4Delta = static_cast<int16_t>(constrain(rawDelta4, -32768L, 32767L));
+    bool mq4Surge = false;
+    if (nowMs < WARMUP_BASELINE_MS) {
+      // Continuously track heater warmup so Power Bank boot never triggers false alarms
+      g_mq4Baseline     = mq4Raw;
+      g_mq7Baseline     = mq7Raw;
+      g_mq4WindowRef    = mq4Raw;
+      g_mq4WindowMs     = nowMs;
+      g_mq4Delta        = 0;
+      g_coTrend         = 0;
+      g_mq4SurgeUntilMs = 0;
+    } else {
+      long rawDelta4 = mq4Raw - g_mq4Baseline;
+      g_mq4Delta = static_cast<int16_t>(constrain(rawDelta4, -32768L, 32767L));
 
-    bool mq4SurgeRaw = (g_mq4Delta >= MQ4_SURGE_DELTA_ADC) ||
-                       ((mq4Raw - g_mq4WindowRef) >= MQ4_ROR_STEP_ADC);
-    if (mq4SurgeRaw) {
-      g_mq4SurgeUntilMs = nowMs + MQ4_SURGE_HOLD_MS;
-    }
-    bool mq4Surge = (nowMs < g_mq4SurgeUntilMs);
-    if (nowMs - g_mq4WindowMs >= MQ4_ROR_WINDOW_MS) {
-      g_mq4WindowMs = nowMs;
-      g_mq4WindowRef = mq4Raw;
-    }
+      bool mq4SurgeRaw = (g_mq4Delta >= MQ4_SURGE_DELTA_ADC) ||
+                         ((mq4Raw - g_mq4WindowRef) >= MQ4_ROR_STEP_ADC);
+      if (mq4SurgeRaw) {
+        g_mq4SurgeUntilMs = nowMs + MQ4_SURGE_HOLD_MS;
+      }
+      mq4Surge = (nowMs < g_mq4SurgeUntilMs);
+      if (nowMs - g_mq4WindowMs >= MQ4_ROR_WINDOW_MS) {
+        g_mq4WindowMs = nowMs;
+        g_mq4WindowRef = mq4Raw;
+      }
 
-    int32_t coExcess = mq7Raw - g_mq7Baseline;
-    if (coExcess > CO_DELTA_DEADBAND_ADC) {
-      uint32_t nextTrend = static_cast<uint32_t>(g_coTrend) + static_cast<uint32_t>(coExcess / 16);
-      g_coTrend = (nextTrend > 65535U) ? 65535U : static_cast<uint16_t>(nextTrend);
-    } else if (g_coTrend > 0) {
-      g_coTrend--;
+      int32_t coExcess = mq7Raw - g_mq7Baseline;
+      if (coExcess > CO_DELTA_DEADBAND_ADC) {
+        uint32_t nextTrend = static_cast<uint32_t>(g_coTrend) + static_cast<uint32_t>(coExcess / 16);
+        g_coTrend = (nextTrend > 65535U) ? 65535U : static_cast<uint16_t>(nextTrend);
+      } else if (g_coTrend > 0) {
+        g_coTrend--;
+      }
     }
 
     // Reset g_peakGMg when shock hold expires

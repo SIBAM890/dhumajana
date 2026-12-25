@@ -38,10 +38,11 @@ constexpr uint32_t MODE_DEBOUNCE_MS          = 50;
 constexpr uint8_t  BASELINE_AVG_SAMPLES      = 16;
 
 // MQ-4 (Methane / Natural Gas) rate-of-rise / delta over baseline (12-bit ADC)
-constexpr int16_t  MQ4_SURGE_DELTA_ADC       = 350;
-constexpr int16_t  MQ4_ROR_STEP_ADC          = 120;  // Rapid step rise per window
+constexpr uint32_t WARMUP_BASELINE_MS        = 8000; // Auto-track heater warmup for 8s after boot
+constexpr int16_t  MQ4_SURGE_DELTA_ADC       = 500;
+constexpr int16_t  MQ4_ROR_STEP_ADC          = 180;  // Rapid step rise per window
 constexpr uint32_t MQ4_ROR_WINDOW_MS         = 1000;
-constexpr uint32_t MQ4_SURGE_HOLD_MS         = 1200;
+constexpr uint32_t MQ4_SURGE_HOLD_MS         = 700;
 
 // MQ-7 (CO) cumulative trend & wobble AND-gate (in HANDHELD mode)
 constexpr uint16_t CO_TREND_THRESHOLD        = 1500;
@@ -52,7 +53,7 @@ constexpr uint32_t WOBBLE_HOLD_MS            = 3000;
 // MPU-6050 Shock & Motionless SOS
 constexpr uint16_t SHOCK_THRESHOLD_MG        = 2200; // > 2.2g triggers VIBRATION_EVENT
 constexpr uint32_t SHOCK_COOLDOWN_MS         = 2000;
-constexpr uint32_t SHOCK_ALERT_HOLD_MS       = 1200;
+constexpr uint32_t SHOCK_ALERT_HOLD_MS       = 800;
 constexpr uint16_t MOTIONLESS_DELTA_MG       = 90;   // Max delta considered motionless
 constexpr uint32_t MOTIONLESS_SOS_MS         = 15000; // 15 seconds motionless in HANDHELD
 
@@ -63,11 +64,11 @@ constexpr uint32_t MOTIONLESS_SOS_MS         = 15000; // 15 seconds motionless i
 constexpr uint32_t ALERT_5HZ_ON_MS           = 100;
 constexpr uint32_t ALERT_5HZ_OFF_MS          = 100;
 
-// Priority 2: MQ4_SURGE -> Triple-chirp (3x 80 ms ON / 80 ms OFF + 600 ms pause)
-constexpr uint32_t ALERT_CHIRP_ON_MS         = 80;
-constexpr uint32_t ALERT_CHIRP_OFF_MS        = 80;
+// Priority 2: MQ4_SURGE -> Triple-chirp (3x 50 ms ON / 50 ms OFF + 300 ms pause)
+constexpr uint32_t ALERT_CHIRP_ON_MS         = 50;
+constexpr uint32_t ALERT_CHIRP_OFF_MS        = 50;
 constexpr uint8_t  ALERT_CHIRP_COUNT         = 3;
-constexpr uint32_t ALERT_CHIRP_PAUSE_MS      = 600;
+constexpr uint32_t ALERT_CHIRP_PAUSE_MS      = 300;
 
 // Priority 3: CO + wobble -> 1 Hz (500 ms ON / 500 ms OFF)
 constexpr uint32_t ALERT_1HZ_ON_MS           = 500;
