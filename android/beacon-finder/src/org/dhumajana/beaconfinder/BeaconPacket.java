@@ -3,6 +3,7 @@ package org.dhumajana.beaconfinder;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 final class BeaconPacket {
@@ -56,6 +57,7 @@ final class BeaconPacket {
         return (flags & FLAG_MOTIONLESS_SOS) != 0 && (flags & (FLAG_MQ4_SURGE | FLAG_CO_WOBBLE)) != 0;
     }
 
+    /** Decode 26-byte manufacturer payload following company ID 0x5347. */
     static BeaconPacket decodeManufacturerData(byte[] payload) {
         if (payload == null || payload.length != 26) {
             return null;
@@ -66,6 +68,37 @@ final class BeaconPacket {
             return null;
         }
         return new BeaconPacket(packet);
+    }
+
+    /**
+     * Fallback parser walking raw BLE AD structures (len, type=0xFF, 0x47, 0x53, 26-byte body)
+     * in case an OEM Android Bluetooth stack fails getManufacturerSpecificData().
+     */
+    static BeaconPacket decodeScanRecordBytes(byte[] rawRecord) {
+        if (rawRecord == null || rawRecord.length < 30) {
+            return null;
+        }
+        int idx = 0;
+        while (idx < rawRecord.length) {
+            int len = Byte.toUnsignedInt(rawRecord[idx]);
+            if (len == 0 || idx + 1 + len > rawRecord.length) {
+                break;
+            }
+            int type = Byte.toUnsignedInt(rawRecord[idx + 1]);
+            if (type == 0xFF && len == 29) {
+                int c0 = Byte.toUnsignedInt(rawRecord[idx + 2]);
+                int c1 = Byte.toUnsignedInt(rawRecord[idx + 3]);
+                if (c0 == (COMPANY_ID & 0xFF) && c1 == ((COMPANY_ID >> 8) & 0xFF)) {
+                    byte[] payload = Arrays.copyOfRange(rawRecord, idx + 4, idx + 30);
+                    BeaconPacket pkt = decodeManufacturerData(payload);
+                    if (pkt != null) {
+                        return pkt;
+                    }
+                }
+            }
+            idx += 1 + len;
+        }
+        return null;
     }
 
     static int crc16(byte[] bytes, int length) {
