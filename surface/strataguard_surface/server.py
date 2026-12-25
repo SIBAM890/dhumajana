@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import base64
 import binascii
+import os
 import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from strataguard_surface.incident import build_incident, load_references, render_report
+from strataguard_surface.monitor import Monitor, OperatorReport, ZONES
 from strataguard_surface.protocol import (
     GENESIS_HASH,
     BlackboxRecord,
@@ -29,7 +32,7 @@ from strataguard_surface.protocol import (
 )
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-RECEIVERS = ("portal", "crosscut", "face")
+RECEIVERS = ZONES
 
 
 class ReceiverMetadata(BaseModel):
@@ -142,10 +145,19 @@ def _decode_ble_payload(payload: dict[str, Any]) -> tuple[SurvivalPacket, bytes]
     return decoded, raw
 
 
-def create_app() -> FastAPI:
+def create_app(history_path: str | Path = ":memory:") -> FastAPI:
     """Create and configure the StrataGuard Surface FastAPI application."""
-    application = FastAPI(title="StrataGuard Surface", version="0.1.0")
     state = SurfaceState()
+    monitor = Monitor(history_path)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        try:
+            yield
+        finally:
+            monitor.close()
+
+    application = FastAPI(title="StrataGuard Surface", version="0.1.0", lifespan=lifespan)
     references = load_references()
     application.state.surface = state
     application.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
@@ -153,6 +165,27 @@ def create_app() -> FastAPI:
     @application.get("/", include_in_schema=False)
     async def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html")
+
+    @application.get("/monitor.js", include_in_schema=False)
+    async def monitor_script() -> FileResponse:
+        return FileResponse(STATIC_DIR / "monitor.js")
+
+    @application.get("/monitor.css", include_in_schema=False)
+    async def monitor_style() -> FileResponse:
+        return FileResponse(STATIC_DIR / "monitor.css")
+
+    @application.get("/api/monitor")
+    async def observations() -> dict[str, Any]:
+        return monitor.snapshot()
+
+    @application.post("/api/monitor/reports", status_code=201)
+    async def report_event(report: OperatorReport) -> dict[str, int]:
+        now = int(time.time() * 1000)
+        if report.occurred_at_ms > now:
+            raise HTTPException(status_code=422, detail="Incident time must be in the past.")
+        event = {**report.model_dump(), "received_at_ms": now, "source": "Operator"}
+        with monitor.db:
+            return {"id": monitor.insert(event)}
 
     @application.get("/api/health")
     async def health() -> dict[str, Any]:
@@ -235,6 +268,7 @@ def create_app() -> FastAPI:
             "packet": packet.to_telemetry_dict(),
             **metadata.model_dump(),
         }
+        monitor.observe(entry)
         state.latest_ble = entry
         if packet.alert_flags & 0x0F:
             state.latest_alert = entry
@@ -245,7 +279,13 @@ def create_app() -> FastAPI:
             state.latest_alert is not None
             and state.latest_alert["packet"]["node_id"] == packet.node_id
         ):
-            state.latest_alert = None
+            state.latest_alert = max(
+                (item for item in monitor.latest.values()
+                 if item["packet"]["alert_flags"] & 0x0F
+                 and received_at_ms - item["received_at_ms"] < 15_000),
+                key=lambda item: item["received_at_ms"],
+                default=None,
+            )
         state.ble_packets_received += 1
         if not metadata.demo:
             key = (packet.node_id, metadata.receiver_id)
@@ -309,6 +349,8 @@ def create_app() -> FastAPI:
 
     @application.post("/api/reset")
     async def reset_state() -> dict[str, str]:
+        monitor.latest.clear()
+        monitor.starts.clear()
         state.records.clear()
         state.latest_ble = None
         state.latest_alert = None
@@ -321,7 +363,7 @@ def create_app() -> FastAPI:
     return application
 
 
-app = create_app()
+app = create_app(os.environ.get("DHUMAJANA_HISTORY", "dhumajana.sqlite"))
 
 
 def main() -> None:
