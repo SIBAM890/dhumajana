@@ -40,8 +40,8 @@ constexpr uint8_t  BASELINE_AVG_SAMPLES      = 16;
 // MQ-4 (Methane / Natural Gas) rate-of-rise / delta over baseline (12-bit ADC)
 constexpr int16_t  MQ4_SURGE_DELTA_ADC       = 350;
 constexpr int16_t  MQ4_ROR_STEP_ADC          = 120;  // Rapid step rise per window
-constexpr uint32_t MQ4_ROR_WINDOW_MS         = 2000;
-constexpr uint32_t MQ4_SURGE_HOLD_MS         = 3000;
+constexpr uint32_t MQ4_ROR_WINDOW_MS         = 1000;
+constexpr uint32_t MQ4_SURGE_HOLD_MS         = 1200;
 
 // MQ-7 (CO) cumulative trend & wobble AND-gate (in HANDHELD mode)
 constexpr uint16_t CO_TREND_THRESHOLD        = 1500;
@@ -52,7 +52,7 @@ constexpr uint32_t WOBBLE_HOLD_MS            = 3000;
 // MPU-6050 Shock & Motionless SOS
 constexpr uint16_t SHOCK_THRESHOLD_MG        = 2200; // > 2.2g triggers VIBRATION_EVENT
 constexpr uint32_t SHOCK_COOLDOWN_MS         = 2000;
-constexpr uint32_t SHOCK_ALERT_HOLD_MS       = 3000;
+constexpr uint32_t SHOCK_ALERT_HOLD_MS       = 1200;
 constexpr uint16_t MOTIONLESS_DELTA_MG       = 90;   // Max delta considered motionless
 constexpr uint32_t MOTIONLESS_SOS_MS         = 15000; // 15 seconds motionless in HANDHELD
 
