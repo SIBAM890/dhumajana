@@ -92,6 +92,8 @@ dhumajana/
 ├── .gitignore
 ├── Makefile
 ├── README.md
+├── android/
+│   └── beacon-finder/         # Android 12+ BLE Beacon Finder app, unit tests, and APK build scripts
 ├── docs/
 │   ├── ARCHITECTURE.md          # Failure modes, state machine, 28B BLE spec, SHA-256 chain, roadmap
 │   └── HARDWARE_WIRING.md       # BOM, resistor bands, 470 uF polarity, MB-102 rails, bring-up
@@ -108,7 +110,7 @@ dhumajana/
 
 ### Prerequisites
 
-- **Firmware**: `arduino-cli` with `esp32:esp32` core installed (`esp32:esp32:esp32` FQBN).
+- **Firmware**: `arduino-cli` with `esp32:esp32` core installed (`esp32:esp32:esp32:PartitionScheme=huge_app` FQBN).
 - **Surface**: Python 3.12+, `pytest`, `uvicorn`, `fastapi`, and BLE host support (`bleak` / BlueZ on Linux).
 
 ### 1. Firmware Build & Flash
@@ -123,6 +125,16 @@ make flash PORT=/dev/ttyUSB0
 # Open serial monitor at 115200 baud
 make monitor PORT=/dev/ttyUSB0
 ```
+
+#### Firmware Serial Commands & HTTP Endpoints
+
+- **Serial commands (`115200` baud)**:
+  - `'z'` / `'Z'`: Zero `MQ-4` and `MQ-7` gas baselines.
+  - `'w'` / `'W'`: Toggle Wi-Fi sync mode (stops BLE advertising and starts the firmware HTTP server; toggling off stops the server and resumes BLE advertising).
+  - `'t'` / `'T'`: Simulate blackbox tamper by modifying a record without updating the SHA-256 hash chain.
+- **HTTP endpoints** (active while Wi-Fi sync is enabled via `'w'`):
+  - `GET /blackbox`: Returns `200 application/json` with the exported LittleFS blackbox hash-chain log.
+  - `GET /status`: Returns `200 application/json` with `node_id`, `mode`, `mq4_delta`, `co_trend`, `peak_g_mg`, and `event_count`.
 
 ### 2. Surface Station & Tests
 

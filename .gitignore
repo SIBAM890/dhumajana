@@ -38,3 +38,6 @@ Thumbs.db
 *.sqlite
 *.db
 blackbox_*.bin
+
+# Android build artifacts
+android/beacon-finder/build/

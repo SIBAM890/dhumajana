@@ -97,8 +97,8 @@ Complete Stages 0 through 4 in order before running full telemetry.
 - **Check**: Measure `4.90 V–5.10 V` on the `+5 V` rail and verify `GND` continuity across rails.
 
 ### Stage 1: ESP32 Minimal Boot & Serial Verification
-- **Setup**: Insert ESP32 DevKit v1. Verify **`GPIO 12` is completely untouched/floating**. Connect Port 1 Type-C cable and tie ESP32 `GND` to breadboard `GND`.
-- **Check**: Run `make flash` and `make monitor`. Confirm clean boot banner, LittleFS mount, and zero brownout resets.
+- **Setup**: Insert ESP32 DevKit v1. Verify **`GPIO 12` is completely untouched/floating**. Connect the ESP32 Type-C cable to the **host PC** for flashing and serial verification (before moving Port 1 to the Power Bank for standalone operation), and tie ESP32 `GND` to breadboard `GND`.
+- **Check**: Run `make flash` and `make monitor` over the host PC USB-C connection. Confirm clean boot banner, LittleFS mount, and zero brownout resets.
 
 ### Stage 2: MQ-4 / MQ-7 Sensors & Voltage Divider Verification
 - **Setup**: Wire `MQ-4` and `MQ-7` `VCC` to `+5 V` and `GND` to `GND`. Build both `10 kOhm / 10 kOhm` dividers, leaving the midpoints **disconnected** from `GPIO 34` and `GPIO 32`.
