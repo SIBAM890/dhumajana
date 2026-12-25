@@ -13,7 +13,7 @@ constexpr uint8_t MPU_SCL    = 22;  // I2C SCL
 constexpr uint8_t BUZZER_PIN        = 25;   // Active buzzer output (3.3V-5V module)
 constexpr bool    BUZZER_ACTIVE_LOW = true; // Most 3-pin buzzer modules are Active-LOW (LOW = ON, HIGH = OFF)
 constexpr uint8_t LED_HAZARD = 26;  // Hazard indicator LED
-constexpr uint8_t LED_MODE   = 27;  // Mode indicator LED (HIGH = HANDHELD, LOW = STATIC)
+constexpr uint8_t LED_MODE   = 27;  // Yellow motionless-SOS LED (active only on 15s motionless in HANDHELD)
 constexpr uint8_t SWITCH_PIN = 14;  // Mode toggle switch (INPUT_PULLUP)
 
 constexpr uint8_t MPU_ADDR   = 0x68;
@@ -54,7 +54,7 @@ constexpr uint32_t WOBBLE_HOLD_MS            = 3000;
 constexpr uint16_t SHOCK_THRESHOLD_MG        = 2200; // > 2.2g triggers VIBRATION_EVENT
 constexpr uint32_t SHOCK_COOLDOWN_MS         = 2000;
 constexpr uint32_t SHOCK_ALERT_HOLD_MS       = 800;
-constexpr uint16_t MOTIONLESS_DELTA_MG       = 90;   // Max delta considered motionless
+constexpr uint16_t MOTIONLESS_DELTA_MG       = 140;  // Max delta considered motionless
 constexpr uint32_t MOTIONLESS_SOS_MS         = 15000; // 15 seconds motionless in HANDHELD
 
 // ============================================================================

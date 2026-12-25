@@ -24,10 +24,12 @@ uint32_t g_lastEspNowMs = 0;
 uint32_t g_nodeId = 0;
 const uint8_t ESPNOW_BCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
-// Mode switch state
+// Mode switch state (hybrid hardware switch + software Serial override)
 DeviceMode g_mode = DeviceMode::STATIC;
 int        g_lastRawSwitch = HIGH;
+int        g_debouncedSwitch = HIGH;
 uint32_t   g_lastSwitchChangeMs = 0;
+bool       g_modeSoftwareOverride = false;
 
 // Sensor baselines & state
 int32_t  g_mq4Baseline = 0;
@@ -40,14 +42,18 @@ uint16_t g_coTrend = 0;
 
 // MPU-6050 & motion state
 bool     g_mpuReady = false;
+bool     g_debugTelemetry = false;
 uint16_t g_prevAccelMg = 1000;
 uint16_t g_peakGMg = 1000;
 uint32_t g_lastSampleMs = 0;
+uint32_t g_lastDebugMs = 0;
 uint32_t g_lastShockMs = 0;
 bool     g_shockLogged = false;
 uint32_t g_shockAlertUntilMs = 0;
 uint32_t g_motionlessStartMs = 0;
 uint32_t g_lastWobbleMs = 0;
+uint8_t  g_motionActiveSamples = 0;
+uint8_t  g_mpuErrorStreak = 0;
 
 // Per-type blackbox event log cooldown state
 uint32_t g_lastMq4LogMs = 0;
@@ -144,12 +150,19 @@ void updateModeSwitch(uint32_t nowMs) {
   }
 
   if (nowMs - g_lastSwitchChangeMs >= MODE_DEBOUNCE_MS) {
-    DeviceMode nextMode = (raw == LOW) ? DeviceMode::HANDHELD : DeviceMode::STATIC;
-    if (nextMode != g_mode) {
-      g_mode = nextMode;
-      g_motionlessStartMs = nowMs;
-      Serial.printf("[MODE] Switched to %s\n",
-                    (g_mode == DeviceMode::HANDHELD) ? "HANDHELD" : "STATIC");
+    // Physical switch change always overrides any prior software command
+    if (raw != g_debouncedSwitch) {
+      g_debouncedSwitch = raw;
+      g_modeSoftwareOverride = false;
+    }
+    if (!g_modeSoftwareOverride) {
+      DeviceMode nextMode = (g_debouncedSwitch == LOW) ? DeviceMode::HANDHELD : DeviceMode::STATIC;
+      if (nextMode != g_mode) {
+        g_mode = nextMode;
+        g_motionlessStartMs = nowMs;
+        Serial.printf("[MODE] Switched to %s (hardware)\n",
+                      (g_mode == DeviceMode::HANDHELD) ? "HANDHELD" : "STATIC");
+      }
     }
   }
 }
@@ -227,6 +240,19 @@ void handleSerialCommands() {
       case 'W':
         toggleWifiSync();
         break;
+      case 'd':
+      case 'D':
+        g_debugTelemetry = !g_debugTelemetry;
+        Serial.printf("[DBG] Live telemetry %s\n", g_debugTelemetry ? "ON" : "OFF");
+        break;
+      case 'm':
+      case 'M':
+        g_modeSoftwareOverride = true;
+        g_mode = (g_mode == DeviceMode::HANDHELD) ? DeviceMode::STATIC : DeviceMode::HANDHELD;
+        g_motionlessStartMs = millis();
+        Serial.printf("[MODE] Switched to %s (software)\n",
+                      (g_mode == DeviceMode::HANDHELD) ? "HANDHELD" : "STATIC");
+        break;
       case 't':
       case 'T':
         if (g_blackbox.simulateTamper()) {
@@ -250,10 +276,16 @@ void setup() {
   Serial.println("[BOOT] StrataGuard + Blind-Visor initializing...");
 
   pinMode(SWITCH_PIN, INPUT_PULLUP);
+  g_lastRawSwitch = digitalRead(SWITCH_PIN);
+  g_debouncedSwitch = g_lastRawSwitch;
+  g_mode = (g_debouncedSwitch == LOW) ? DeviceMode::HANDHELD : DeviceMode::STATIC;
   analogReadResolution(12);
   analogSetAttenuation(ADC_11db);
 
   alertsInit();
+  Serial.printf("[MODE] Boot mode: %s (GPIO14=%s)\n",
+                (g_mode == DeviceMode::HANDHELD) ? "HANDHELD" : "STATIC",
+                (g_debouncedSwitch == LOW) ? "LOW" : "HIGH");
 
   Wire.begin(MPU_SDA, MPU_SCL);
   g_mpuReady = initMpu6050();
@@ -286,7 +318,7 @@ void setup() {
   zeroGasBaselines();
   g_motionlessStartMs = millis();
 
-  Serial.println("[READY] Commands: 'z'=zero baseline, 'w'=toggle Wi-Fi sync, 't'=simulate tamper");
+  Serial.println("[READY] Commands: 'z'=zero baseline, 'w'=toggle Wi-Fi sync, 'm'=toggle mode, 'd'=debug, 't'=simulate tamper");
 }
 
 void loop() {
@@ -358,10 +390,12 @@ void loop() {
 
     // 2. Read MPU-6050 acceleration
     uint16_t accelMg = g_prevAccelMg;
+    uint16_t deltaMg = 0;
     if (g_mpuReady && readMpuAccelMg(accelMg)) {
-      uint16_t deltaMg = (accelMg > g_prevAccelMg)
-                             ? (accelMg - g_prevAccelMg)
-                             : (g_prevAccelMg - accelMg);
+      g_mpuErrorStreak = 0;
+      deltaMg = (accelMg > g_prevAccelMg)
+                    ? (accelMg - g_prevAccelMg)
+                    : (g_prevAccelMg - accelMg);
       g_prevAccelMg = accelMg;
 
       if (accelMg > g_peakGMg) {
@@ -384,14 +418,42 @@ void loop() {
       }
 
       if (g_mode == DeviceMode::HANDHELD) {
-        if (deltaMg > MOTIONLESS_DELTA_MG) {
+        // Require either a clear surge (>2x threshold) or 2 consecutive samples > threshold
+        // so single-sample MPU-6050 noise never resets the 15s motionless timer.
+        if (deltaMg > (MOTIONLESS_DELTA_MG * 2U)) {
           g_motionlessStartMs = nowMs;
+          g_motionActiveSamples = 0;
+        } else if (deltaMg > MOTIONLESS_DELTA_MG) {
+          if (++g_motionActiveSamples >= 2) {
+            g_motionlessStartMs = nowMs;
+            g_motionActiveSamples = 0;
+          }
+        } else {
+          g_motionActiveSamples = 0;
         }
       } else {
         g_motionlessStartMs = nowMs;
+        g_motionActiveSamples = 0;
       }
     } else {
-      g_motionlessStartMs = nowMs;
+      g_motionActiveSamples = 0;
+      if (!g_mpuReady || g_mpuErrorStreak < 10) {
+        g_mpuErrorStreak++;
+      }
+      if (!g_mpuReady || g_mpuErrorStreak >= 10) {
+        g_motionlessStartMs = nowMs;
+      }
+    }
+
+    if (g_debugTelemetry && (nowMs - g_lastDebugMs >= 1000)) {
+      g_lastDebugMs = nowMs;
+      Serial.printf("[DBG] mode=%s accel=%u delta=%u still=%lus mq4=%ld mq7=%ld\n",
+                    (g_mode == DeviceMode::HANDHELD) ? "HANDHELD" : "STATIC",
+                    accelMg,
+                    deltaMg,
+                    static_cast<unsigned long>((nowMs - g_motionlessStartMs) / 1000U),
+                    static_cast<long>(mq4Raw),
+                    static_cast<long>(mq7Raw));
     }
 
     // 3. Evaluate alert flags and log all hazard events with per-type cooldowns
