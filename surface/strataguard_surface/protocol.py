@@ -33,7 +33,9 @@ class AlertFlag(IntFlag):
     CO_ALERT = 1 << 1
     IMPACT_ALERT = 1 << 2
     MOTIONLESS_SOS = 1 << 3
-    TAMPER_ALERT = MOTIONLESS_SOS
+    MQ4_SURGE = GAS_ALERT
+    CO_WOBBLE = CO_ALERT
+    SHOCK = IMPACT_ALERT
 
 
 class PacketError(ValueError):
@@ -195,6 +197,7 @@ class BlackboxRecord(BaseModel):
     mode: str | int
     prev_hash: str
     hash: str
+    node_id: int | None = Field(default=None, ge=0)
 
 
 def canonical_record_string(
@@ -204,8 +207,11 @@ def canonical_record_string(
     peak_g_mg: int,
     mode: str | int,
     prev_hash: str,
+    node_id: int | None = None,
 ) -> str:
     """Build the canonical string hashed by the StrataGuard blackbox chain."""
+    if node_id is not None:
+        return f"{index}|{timestamp_ms}|{event_type}|{peak_g_mg}|{mode}|{node_id}|{prev_hash}"
     return f"{index}|{timestamp_ms}|{event_type}|{peak_g_mg}|{mode}|{prev_hash}"
 
 
@@ -216,6 +222,7 @@ def compute_record_hash(
     peak_g_mg: int,
     mode: str | int,
     prev_hash: str,
+    node_id: int | None = None,
 ) -> str:
     """Compute lowercase SHA-256 hex digest for a blackbox record."""
     canonical = canonical_record_string(
@@ -225,6 +232,7 @@ def compute_record_hash(
         peak_g_mg=peak_g_mg,
         mode=mode,
         prev_hash=prev_hash,
+        node_id=node_id,
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -278,6 +286,7 @@ def inspect_chain(
             peak_g_mg=rec.peak_g_mg,
             mode=rec.mode,
             prev_hash=rec.prev_hash,
+            node_id=rec.node_id,
         )
         if rec.hash != expected_hash:
             return (

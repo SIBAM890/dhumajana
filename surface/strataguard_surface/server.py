@@ -45,6 +45,7 @@ class SurfaceState:
     records: list[BlackboxRecord] = field(default_factory=list)
     latest_ble: dict[str, Any] | None = None
     latest_alert: dict[str, Any] | None = None
+    alert_history: list[dict[str, Any]] = field(default_factory=list)
     ble_packets_received: int = 0
     observations: dict[tuple[int, str | None], dict[str, Any]] = field(default_factory=dict)
     record_origin: str = "empty"
@@ -90,7 +91,10 @@ def _build_demo_chain() -> list[BlackboxRecord]:
 def _decode_ble_payload(payload: dict[str, Any]) -> tuple[SurvivalPacket, bytes]:
     """Parse hex, base64, or decoded JSON fields into a validated SurvivalPacket."""
     if "hex" in payload:
-        hex_str = str(payload["hex"]).strip().replace(" ", "")
+        raw_hex = payload["hex"]
+        if not isinstance(raw_hex, str) or not raw_hex.strip():
+            raise HTTPException(status_code=400, detail="Invalid hex payload: must be a non-empty string")
+        hex_str = raw_hex.strip().replace(" ", "")
         if hex_str.lower().startswith("0x"):
             hex_str = hex_str[2:]
         try:
@@ -103,7 +107,10 @@ def _decode_ble_payload(payload: dict[str, Any]) -> tuple[SurvivalPacket, bytes]
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     if "base64" in payload:
-        b64_str = str(payload["base64"]).strip()
+        raw_b64 = payload["base64"]
+        if not isinstance(raw_b64, str) or not raw_b64.strip():
+            raise HTTPException(status_code=400, detail="Invalid base64 payload: must be a non-empty string")
+        b64_str = raw_b64.strip()
         try:
             raw = base64.b64decode(b64_str, validate=True)
         except (binascii.Error, ValueError) as exc:
@@ -123,14 +130,16 @@ def _decode_ble_payload(payload: dict[str, Any]) -> tuple[SurvivalPacket, bytes]
         raise HTTPException(status_code=422, detail=exc.errors()) from exc
 
     raw = encode_packet(packet)
-    if packet.crc16 is not None:
+    try:
         decoded = decode_packet(raw)
-        if packet.crc16 != decoded.crc16:
-            raise HTTPException(
-                status_code=400,
-                detail=f"CRC mismatch: expected 0x{decoded.crc16:04X}, got 0x{packet.crc16:04X}",
-            )
-    return decode_packet(raw), raw
+    except PacketError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if packet.crc16 is not None and packet.crc16 != decoded.crc16:
+        raise HTTPException(
+            status_code=400,
+            detail=f"CRC mismatch: expected 0x{decoded.crc16:04X}, got 0x{packet.crc16:04X}",
+        )
+    return decoded, raw
 
 
 def create_app() -> FastAPI:
@@ -229,6 +238,14 @@ def create_app() -> FastAPI:
         state.latest_ble = entry
         if packet.alert_flags & 0x0F:
             state.latest_alert = entry
+            state.alert_history.append(entry)
+            if len(state.alert_history) > 64:
+                del state.alert_history[0]
+        elif (
+            state.latest_alert is not None
+            and state.latest_alert["packet"]["node_id"] == packet.node_id
+        ):
+            state.latest_alert = None
         state.ble_packets_received += 1
         if not metadata.demo:
             key = (packet.node_id, metadata.receiver_id)
@@ -295,6 +312,7 @@ def create_app() -> FastAPI:
         state.records.clear()
         state.latest_ble = None
         state.latest_alert = None
+        state.alert_history.clear()
         state.ble_packets_received = 0
         state.observations.clear()
         state.record_origin = "empty"

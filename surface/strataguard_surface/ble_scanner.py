@@ -82,7 +82,7 @@ async def scan_loop(
             "bleak is not installed. Install with `pip install bleak` to enable BLE scanning."
         )
 
-    last_seq_by_node: dict[int, int] = {}
+    last_seq_by_node: dict[int, tuple[int, int]] = {}
     pending: asyncio.Queue[tuple[SurvivalPacket, bytes, int | None]] = asyncio.Queue(maxsize=32)
 
     def _detection_callback(device: Any, adv_data: Any) -> None:
@@ -94,9 +94,13 @@ async def scan_loop(
             return
 
         packet, raw = extracted
-        if last_seq_by_node.get(packet.node_id) == packet.seq:
+        prev = last_seq_by_node.get(packet.node_id)
+        if packet.seq == 1 and prev is not None and prev[1] > packet.uptime_s:
+            last_seq_by_node.pop(packet.node_id, None)
+            prev = None
+        if prev is not None and prev[0] == packet.seq:
             return
-        last_seq_by_node[packet.node_id] = packet.seq
+        last_seq_by_node[packet.node_id] = (packet.seq, packet.uptime_s)
 
         if on_packet is not None:
             on_packet(packet, raw)
@@ -120,7 +124,7 @@ async def scan_loop(
             try:
                 await asyncio.to_thread(post_packet_to_server, url, raw, rssi, receiver_id)
                 print(f"[BLE] node=0x{packet.node_id:08X} seq={packet.seq} -> {url}", flush=True)
-            except (OSError, ValueError) as exc:
+            except Exception as exc:
                 print(f"[BLE] server post failed: {exc}", flush=True)
 
     scanner = BleakScanner(detection_callback=_detection_callback)

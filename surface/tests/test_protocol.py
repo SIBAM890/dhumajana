@@ -186,3 +186,52 @@ def test_verify_chain_detects_index_mismatch() -> None:
     assert ok is False
     assert broken == 5
     assert "index" in reason.lower()
+
+
+def test_alert_flag_aliases_and_no_tamper_alert() -> None:
+    assert AlertFlag.MQ4_SURGE == 1
+    assert AlertFlag.CO_WOBBLE == 2
+    assert AlertFlag.SHOCK == 4
+    assert AlertFlag.MOTIONLESS_SOS == 8
+    assert not hasattr(AlertFlag, "TAMPER_ALERT")
+
+
+def test_verify_chain_with_integer_mode_and_node_id() -> None:
+    node_id = 0x53470001
+    records: list[BlackboxRecord] = []
+    prev_hash = GENESIS_HASH
+    for idx in range(3):
+        ts = 1000 + idx * 500
+        mode = idx % 2
+        digest = compute_record_hash(
+            index=idx,
+            timestamp_ms=ts,
+            event_type="TELEMETRY",
+            peak_g_mg=1000 + idx * 100,
+            mode=mode,
+            prev_hash=prev_hash,
+            node_id=node_id,
+        )
+        records.append(
+            BlackboxRecord(
+                index=idx,
+                timestamp_ms=ts,
+                event_type="TELEMETRY",
+                peak_g_mg=1000 + idx * 100,
+                mode=mode,
+                node_id=node_id,
+                prev_hash=prev_hash,
+                hash=digest,
+            )
+        )
+        prev_hash = digest
+
+    ok, broken, reason = verify_chain(records)
+    assert ok is True
+    assert broken is None
+    assert "3 records" in reason
+
+    records[1].node_id = node_id + 1
+    ok, broken, _ = verify_chain(records)
+    assert ok is False
+    assert broken == 1

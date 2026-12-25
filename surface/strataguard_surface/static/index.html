@@ -551,6 +551,12 @@
         chainReason.textContent = data.reason || "Integrity check failed";
       }
 
+      const formatBlackboxMode = (mode) => {
+        if (mode === 0 || mode === "0") return "STATIC";
+        if (mode === 1 || mode === "1") return "HANDHELD";
+        return mode;
+      };
+
       logsTbody.innerHTML = records.map((rec, position) => {
         const isBroken = position === data.broken_position;
         const rowClass = isBroken ? ' class="broken-row"' : "";
@@ -564,7 +570,7 @@
           "<td>" + escapeHtml(rec.timestamp_ms) + "</td>" +
           "<td>" + escapeHtml(rec.event_type) + "</td>" +
           "<td>" + escapeHtml(rec.peak_g_mg) + "</td>" +
-          "<td>" + escapeHtml(rec.mode) + "</td>" +
+          "<td>" + escapeHtml(formatBlackboxMode(rec.mode)) + "</td>" +
           '<td class="hash-cell" title="' + escapeHtml(rec.prev_hash) + '">' + escapeHtml(rec.prev_hash) + "</td>" +
           '<td class="hash-cell" title="' + escapeHtml(rec.hash) + '">' + escapeHtml(rec.hash) + "</td>" +
           "<td>" + tag + "</td>" +

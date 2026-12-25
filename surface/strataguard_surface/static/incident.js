@@ -13,12 +13,17 @@ let demoStep = null;
 function renderTunnel(data) {
   mapData = data;
   const byNode = new Map();
-  const score = (reading) => Object.hasOwn(anchorPoints, reading.receiver_id)
-    ? (reading.rssi ?? -128) : -129;
+  const isNewer = (candidate, current) => {
+    const candTime = candidate.received_at_ms ?? 0;
+    const currTime = current.received_at_ms ?? 0;
+    if (candTime !== currTime) {
+      return candTime > currTime;
+    }
+    return (candidate.packet.seq ?? 0) >= (current.packet.seq ?? 0);
+  };
   for (const entry of data.observations) {
     const current = byNode.get(entry.packet.node_id);
-    if (!current || score(entry) > score(current)
-        || (score(entry) === score(current) && entry.received_at_ms >= current.received_at_ms)) {
+    if (!current || isNewer(entry, current)) {
       byNode.set(entry.packet.node_id, entry);
     }
   }
@@ -32,8 +37,12 @@ function renderTunnel(data) {
   for (const entry of nodes) {
     const node = document.createElement("li");
     const label = entry.packet.mode === 1 ? "Handheld" : "Static";
-    const alert = [entry.packet.alert_flags & 1 ? "MQ-4 surge" : "", entry.packet.alert_flags & 4 ? "Shock" : ""]
-      .filter(Boolean).join(", ");
+    const alert = [
+      entry.packet.alert_flags & 1 ? "MQ-4 surge" : "",
+      entry.packet.alert_flags & 2 ? "CO + wobble" : "",
+      entry.packet.alert_flags & 4 ? "Shock" : "",
+      entry.packet.alert_flags & 8 ? "Motionless SOS" : "",
+    ].filter(Boolean).join(", ");
     node.textContent = label + " " + entry.packet.node_id.toString(16).toUpperCase()
       + " · " + (entry.receiver_id || "unmapped scanner") + " · " + (entry.rssi ?? "--") + " dBm"
       + (alert ? " · " + alert : "");
@@ -41,13 +50,12 @@ function renderTunnel(data) {
   }
   for (const group of document.querySelectorAll("[data-receiver]")) {
     const near = nodes.filter((entry) => entry.receiver_id === group.dataset.receiver);
-    group.toggleAttribute("data-alert", near.some((entry) => entry.packet.alert_flags & 5));
+    group.toggleAttribute("data-alert", near.some((entry) => entry.packet.alert_flags & 0x0F));
     group.querySelector(".map-count").textContent = near.length ? String(near.length) : "";
-    const handhelds = near.filter((entry) => entry.packet.mode === 1);
-    handhelds.forEach((entry, index) => {
+    near.forEach((entry, index) => {
       const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
       const [x, y] = anchorPoints[entry.receiver_id];
-      const angle = index * 2 * Math.PI / handhelds.length;
+      const angle = index * 2 * Math.PI / near.length;
       circle.setAttribute("cx", x + 13 * Math.cos(angle));
       circle.setAttribute("cy", y + 13 * Math.sin(angle));
       circle.setAttribute("r", 6);
@@ -55,7 +63,7 @@ function renderTunnel(data) {
     });
   }
   mapStatus.textContent = demoStep !== null ? "Simulated movement"
-    : nodes.length ? "Live BLE · Zone shows the strongest mapped receiver, an estimate of proximity."
+    : nodes.length ? "Live BLE · Zone shows the most recent mapped receiver."
       : "Waiting for recent BLE observations.";
 }
 

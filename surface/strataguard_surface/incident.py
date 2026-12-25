@@ -94,7 +94,8 @@ def load_references() -> tuple[Reference, ...]:
 
 def retrieve(references: tuple[Reference, ...], query: str) -> list[dict[str, str]]:
     words = set(re.findall(r"[a-z0-9]+", query.lower()))
-    ranked = sorted(references, key=lambda item: -len(words & item.terms))
+    matched = [item for item in references if len(words & item.terms) > 0]
+    ranked = sorted(matched, key=lambda item: -len(words & item.terms))
     return [
         {"title": item.title, "url": item.url, "summary": item.summary}
         for item in ranked[:3]
@@ -111,6 +112,7 @@ def build_incident(
     valid, _, broken, reason = inspect_chain(records)
     fresh = bool(entry and now_ms - entry["received_at_ms"] < 15_000)
     checklist = []
+    sources: list[dict[str, str]] = []
     query = "incident plan"
     if entry:
         packet = entry["packet"]
@@ -124,12 +126,17 @@ def build_incident(
             summary += " · last observation is stale"
         elif active:
             query += " " + " ".join(terms for _, terms in active)
+            sources = retrieve(references, query)
             checklist.append("Record the node ID, alert flags and last surface reception time in the exercise log.")
             if packet["alert_flags"] & 3:
                 checklist.append("Record gas sensor values as raw trends. Compare them with the approved instrument record for the exercise.")
             if packet["alert_flags"] & 12:
                 checklist.append("Pass the reported node and last receiver to the exercise coordinator for an identity and status check.")
-            checklist.append("Review the site emergency plan with the exercise coordinator and record decisions and their source.")
+            if sources:
+                for src in sources:
+                    checklist.append(f"Consult {src['title']}: {src['summary']}")
+            else:
+                checklist.append("Review the site emergency plan with the exercise coordinator and record decisions and their source.")
     else:
         summary = "Waiting for BLE telemetry."
     if origin == "demo":
@@ -139,7 +146,7 @@ def build_incident(
     return {
         "summary": summary,
         "checklist": checklist,
-        "sources": retrieve(references, query) if checklist else [],
+        "sources": sources if checklist else [],
         "verified_count": len(records) if valid else broken,
         "chain_reason": reason,
         "origin": origin,

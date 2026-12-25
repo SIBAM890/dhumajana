@@ -192,3 +192,50 @@ def test_ble_scanner_extract_survival_packet() -> None:
     res2 = extract_survival_packet(manufacturer_data={MAGIC: raw[2:]})
     assert res2 is not None
     assert res2[0].seq == 12
+
+
+def test_ble_ingest_rejects_invalid_magic_in_json_and_null_strings(client: TestClient) -> None:
+    bad_magic = client.post(
+        "/api/ble/ingest",
+        json={
+            "magic": 0x1234,
+            "node_id": 0x53470001,
+            "seq": 1,
+            "mode": 0,
+            "alert_flags": 0,
+            "mq4_delta": 0,
+            "co_trend": 0,
+            "peak_g_mg": 1000,
+            "uptime_s": 10,
+            "event_count": 0,
+        },
+    )
+    assert bad_magic.status_code == 400
+
+    assert client.post("/api/ble/ingest", json={"hex": None}).status_code == 400
+    assert client.post("/api/ble/ingest", json={"base64": None}).status_code == 400
+
+
+def test_alert_resolves_on_healthy_packet_and_keeps_history(client: TestClient) -> None:
+    alert_payload = {
+        "node_id": 0x53470001,
+        "seq": 10,
+        "mode": 1,
+        "alert_flags": 0x01,
+        "mq4_delta": 200,
+        "co_trend": 30,
+        "peak_g_mg": 1050,
+        "uptime_s": 100,
+        "event_count": 1,
+    }
+    assert client.post("/api/ble/ingest", json=alert_payload).status_code == 200
+    incident_during_alert = client.get("/api/incident").json()
+    assert "MQ-4 surge" in incident_during_alert["summary"]
+    assert len(client.app.state.surface.alert_history) == 1
+
+    healthy_payload = {**alert_payload, "seq": 11, "alert_flags": 0, "mq4_delta": 0}
+    assert client.post("/api/ble/ingest", json=healthy_payload).status_code == 200
+    incident_after = client.get("/api/incident").json()
+    assert "no active alert flags" in incident_after["summary"]
+    assert client.app.state.surface.latest_alert is None
+    assert len(client.app.state.surface.alert_history) == 1
