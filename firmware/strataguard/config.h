@@ -10,7 +10,8 @@ constexpr uint8_t MQ4_PIN    = 34;  // ADC1_CH6 (input only)
 constexpr uint8_t MQ7_PIN    = 32;  // ADC1_CH4
 constexpr uint8_t MPU_SDA    = 21;  // I2C SDA
 constexpr uint8_t MPU_SCL    = 22;  // I2C SCL
-constexpr uint8_t BUZZER_PIN = 25;  // Active/Passive buzzer output
+constexpr uint8_t BUZZER_PIN        = 25;   // Active buzzer output (3.3V-5V module)
+constexpr bool    BUZZER_ACTIVE_LOW = true; // Most 3-pin buzzer modules are Active-LOW (LOW = ON, HIGH = OFF)
 constexpr uint8_t LED_HAZARD = 26;  // Hazard indicator LED
 constexpr uint8_t LED_MODE   = 27;  // Mode indicator LED (HIGH = HANDHELD, LOW = STATIC)
 constexpr uint8_t SWITCH_PIN = 14;  // Mode toggle switch (INPUT_PULLUP)

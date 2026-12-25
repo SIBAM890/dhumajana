@@ -10,7 +10,8 @@ uint8_t      g_chirpStep = 0;  // 0..2 for 3 chirps, 3 for long pause
 
 void setHazardOutputs(bool on) {
   g_outputOn = on;
-  digitalWrite(BUZZER_PIN, on ? HIGH : LOW);
+  const uint8_t buzzerLevel = (on != BUZZER_ACTIVE_LOW) ? HIGH : LOW;
+  digitalWrite(BUZZER_PIN, buzzerLevel);
   digitalWrite(LED_HAZARD, on ? HIGH : LOW);
 }
 
