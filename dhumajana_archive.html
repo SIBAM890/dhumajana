@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dhumajana — Historical Telemetry &amp; Hazard Heatmaps</title>
+<style>
+  :root {
+    --bg: #f4f5f2;
+    --surface: #ffffff;
+    --surface-alt: #f9faf8;
+    --border: #d5dbd3;
+    --border-strong: #b4beb2;
+    --ink: #141a16;
+    --muted: #58635b;
+    --faint: #849087;
+    --ok: #1b6b3a;
+    --ok-bg: #eaf5ee;
+    --warn: #a15207;
+    --warn-bg: #fdf3e7;
+    --crit: #a61b1b;
+    --crit-bg: #fbeaea;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  .topbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .brand h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .brand span {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  select, button, input[type="text"] {
+    font-family: var(--sans);
+    font-size: 13px;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+    padding: 5px 10px;
+    height: 32px;
+  }
+
+  button {
+    cursor: pointer;
+    font-weight: 500;
+    background: var(--surface-alt);
+  }
+
+  button:hover {
+    border-color: var(--ink);
+    background: #eef1ec;
+  }
+
+  .status-bar {
+    display: none;
+    max-width: 1320px;
+    margin: 12px auto 0;
+    padding: 8px 14px;
+    border-radius: 3px;
+    font-size: 12.5px;
+    font-family: var(--mono);
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .status-bar.ok { background: var(--ok-bg); border-color: #b7dfc5; color: var(--ok); }
+  .status-bar.warn { background: var(--warn-bg); border-color: #ecd0ad; color: var(--warn); }
+  .status-bar.crit { background: var(--crit-bg); border-color: #e9b9b9; color: var(--crit); }
+
+  .wrap {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 16px 24px 40px;
+    display: grid;
+    gap: 16px;
+  }
+
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+  }
+
+  .kpi {
+    padding: 14px 16px;
+    border-right: 1px solid var(--border);
+  }
+
+  .kpi:last-child { border-right: none; }
+
+  .kpi-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+
+  .kpi-val {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kpi-sub {
+    font-size: 12px;
+    color: var(--faint);
+    margin-top: 2px;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+  }
+
+  .panel-head {
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--surface-alt);
+  }
+
+  .panel-title {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .panel-sub {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .panel-body {
+    padding: 14px 16px;
+  }
+
+  .heatmap-wrap {
+    position: relative;
+    width: 100%;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    cursor: crosshair;
+  }
+
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+
+  .legend-bar {
+    width: 110px;
+    height: 10px;
+    border: 1px solid var(--border);
+    background: linear-gradient(90deg, #f3f5f0 0%, #fde68a 35%, #f59e0b 65%, #b91c1c 100%);
+  }
+
+  .grid-two {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 16px;
+  }
+
+  .tooltip {
+    position: fixed;
+    pointer-events: none;
+    background: #141a16;
+    color: #f4f5f2;
+    padding: 8px 10px;
+    border-radius: 3px;
+    font-size: 12px;
+    font-family: var(--mono);
+    line-height: 1.4;
+    z-index: 20;
+    display: none;
+    max-width: 300px;
+  }
+
+  .filter-chip {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    background: #eef3fb;
+    border: 1px solid #bfd3f2;
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: #1e40af;
+  }
+
+  .filter-chip button {
+    height: auto;
+    padding: 0 4px;
+    border: none;
+    background: transparent;
+    color: #1e40af;
+    font-weight: 700;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    max-height: 370px;
+    overflow-y: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    background: var(--surface-alt);
+    text-align: left;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    padding: 8px 8px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  th.sortable { cursor: pointer; }
+  th.sortable:hover { color: var(--ink); }
+
+  td {
+    padding: 7px 8px;
+    border-bottom: 1px solid #ebeeea;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  tr:hover td { background: #f5f7f4; }
+  tr.selected td { background: #eef3fb; }
+
+  .mono { font-family: var(--mono); }
+
+  .tag {
+    display: inline-block;
+    padding: 2px 5px;
+    border-radius: 2px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+
+  .tag-ok { background: var(--ok-bg); color: var(--ok); }
+  .tag-warn { background: var(--warn-bg); color: var(--warn); }
+  .tag-crit { background: var(--crit-bg); color: var(--crit); }
+  .tag-neutral { background: #ecefec; color: var(--muted); }
+
+  .detail-box {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--ink);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    display: none;
+  }
+
+  @media (max-width: 960px) {
+    .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kpi:nth-child(2) { border-right: none; }
+    .kpi:nth-child(1), .kpi:nth-child(2) { border-bottom: 1px solid var(--border); }
+    .grid-two { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <h1>Dhumajana Archive</h1>
+    <span>HISTORICAL TELEMETRY &amp; BLACKBOX HEATMAPS</span>
+  </div>
+  <div class="controls">
+    <select id="datasetSelect" aria-label="Select archive dataset">
+      <option value="shift_25">Shift 2026-12-25 (Face Advance &amp; Gas Excursion)</option>
+      <option value="shift_24">Shift 2026-12-24 (Baseline &amp; Anchor Check)</option>
+      <option value="shift_23">Shift 2026-12-23 (CO + Wobble Drill)</option>
+    </select>
+    <select id="metricSelect" aria-label="Heatmap metric">
+      <option value="composite">Heatmap: Composite Hazard</option>
+      <option value="mq4">Heatmap: MQ-4 CH4 Delta</option>
+      <option value="co">Heatmap: MQ-7 CO Trend</option>
+      <option value="peakg">Heatmap: MPU-6050 Peak-G (mg)</option>
+    </select>
+    <button id="importBtn" type="button">Import JSON</button>
+    <button id="exportBtn" type="button">Export CSV</button>
+    <button id="liveBtn" type="button">Sync localhost:8000</button>
+    <input id="fileInput" type="file" accept=".json" hidden>
+  </div>
+</header>
+
+<div class="status-bar" id="statusBar"></div>
+
+<main class="wrap">
+  <section class="kpi-strip">
+    <div class="kpi">
+      <div class="kpi-label">Logged Records</div>
+      <div class="kpi-val" id="kpiCount">--</div>
+      <div class="kpi-sub" id="kpiNodes">--</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Peak MQ-4 Delta</div>
+      <div class="kpi-val" id="kpiMq4">--</div>
+      <div class="kpi-sub">CH4 / hydrocarbon index</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Peak CO Trend</div>
+      <div class="kpi-val" id="kpiCo">--</div>
+      <div class="kpi-sub" id="kpiPeakG">Peak-G: --</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">LittleFS Hash Chain</div>
+      <div class="kpi-val" id="kpiChain">--</div>
+      <div class="kpi-sub" id="kpiChainSub">SHA-256 canonical check</div>
+    </div>
+  </section>
+
+  <section class="grid-two">
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">Tunnel Zone &times; Shift Interval Heatmap</div>
+          <div class="panel-sub">Click any cell to filter the log table below</div>
+        </div>
+        <div class="legend">
+          <span>LOW</span>
+          <div class="legend-bar"></div>
+          <span>CRITICAL</span>
+        </div>
+      </div>
+      <div class="panel-body heatmap-wrap">
+        <canvas id="zoneHeatmap" height="220"></canvas>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">7-Day Event Density (Hour &times; Day)</div>
+          <div class="panel-sub">Previous alert &amp; blackbox activity across shifts</div>
+        </div>
+        <div class="panel-sub mono" id="densityTotal">-- events</div>
+      </div>
+      <div class="panel-body heatmap-wrap">
+        <canvas id="calendarHeatmap" height="220"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="panel-title">Historical Telemetry &amp; Blackbox Chain Log</div>
+        <div class="panel-sub">Click a row to highlight its heatmap cell and inspect the SHA-256 record</div>
+      </div>
+      <div class="controls">
+        <span class="filter-chip" id="cellChip">
+          <span id="cellChipText"></span>
+          <button id="clearCellBtn" type="button" title="Clear cell filter">&times;</button>
+        </span>
+        <select id="zoneFilter" aria-label="Filter by zone">
+          <option value="ALL">All Zones</option>
+          <option value="Portal">Portal</option>
+          <option value="Crosscut B-2">Crosscut B-2</option>
+          <option value="Main Drift">Main Drift</option>
+          <option value="Working Face">Working Face</option>
+        </select>
+        <input id="searchInput" type="text" placeholder="Filter event, node, hash...">
+      </div>
+    </div>
+    <div class="panel-body">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="sortable" data-key="index">Idx</th>
+              <th class="sortable" data-key="timestamp_ms">Time</th>
+              <th>Node</th>
+              <th>Zone</th>
+              <th>Mode</th>
+              <th>Event</th>
+              <th class="sortable" data-key="mq4_delta">MQ-4</th>
+              <th class="sortable" data-key="co_trend">CO</th>
+              <th class="sortable" data-key="peak_g_mg">Peak-G</th>
+              <th>Chain</th>
+              <th>SHA-256</th>
+            </tr>
+          </thead>
+          <tbody id="logBody"></tbody>
+        </table>
+      </div>
+      <div class="detail-box" id="detailBox"></div>
+    </div>
+  </section>
+</main>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+(function () {
+  const ZONES = ["Portal", "Crosscut B-2", "Main Drift", "Working Face"];
+  const SLOTS = 18;
+  const GENESIS = "0".repeat(64);
+
+  const $ = (id) => document.getElementById(id);
+  const tooltip = $("tooltip");
+
+  let datasets = {};
+  let currentRecords = [];
+  let selectedIndex = null;
+  let selectedCell = null; // { zone, slot }
+  let sortState = { key: "index", dir: 1 };
+  let zoneCells = [];
+  let calCells = [];
+  let statusTimer = null;
+
+  const WEEKLY_DENSITY = [
+    ["Dec 19", [0,0,0,0,1,2,3,2,1,2,4,2,1,0,1,1,2,1,0,0,0,0,0,0]],
+    ["Dec 20", [0,0,0,0,0,1,2,3,2,2,1,2,3,2,1,1,0,0,0,0,0,0,0,0]],
+    ["Dec 21", [0,0,0,0,1,1,2,4,5,3,2,2,1,2,2,1,1,0,0,0,0,0,0,0]],
+    ["Dec 22", [0,0,0,0,0,2,2,3,2,1,2,4,6,3,2,1,1,1,0,0,0,0,0,0]],
+    ["Dec 23", [0,0,0,0,1,1,3,4,5,7,6,4,3,2,2,1,1,0,0,0,0,0,0,0]],
+    ["Dec 24", [0,0,0,0,1,2,2,2,3,2,2,1,2,2,1,1,0,0,0,0,0,0,0,0]],
+    ["Dec 25", [0,0,0,0,1,2,3,4,6,8,9,7,5,4,3,2,2,1,0,0,0,0,0,0]]
+  ];
+
+  function showStatus(msg, level) {
+    const bar = $("statusBar");
+    bar.textContent = msg;
+    bar.className = "status-bar " + (level || "ok");
+    bar.style.display = "block";
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => { bar.style.display = "none"; }, 5000);
+  }
+
+  function pseudoHex(seed) {
+    let h = "";
+    let x = seed >>> 0;
+    for (let i = 0; i < 64; i++) {
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+      h += ((x >>> 28) & 15).toString(16);
+    }
+    return h;
+  }
+
+  async function sha256Hex(text) {
+    if (window.crypto && window.crypto.subtle) {
+      const buf = new TextEncoder().encode(text);
+      const digest = await window.crypto.subtle.digest("SHA-256", buf);
+      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+    let seed = 2166136261;
+    for (let i = 0; i < text.length; i++) {
+      seed ^= text.charCodeAt(i);
+      seed = Math.imul(seed, 16777619);
+    }
+    return pseudoHex(seed);
+  }
+
+  async function verifyChainRecords(records) {
+    let expectedPrev = GENESIS;
+    let chainBroken = false;
+    for (let pos = 0; pos < records.length; pos++) {
+      const r = records[pos];
+      if (chainBroken) {
+        r.chain_ok = false;
+        continue;
+      }
+      const canonical = `${r.index}|${r.timestamp_ms}|${r.event_type}|${r.peak_g_mg}|${r.mode}|${r.prev_hash}`;
+      const computed = await sha256Hex(canonical);
+      const ok = r.index === pos && r.prev_hash === expectedPrev && r.hash === computed;
+      r.chain_ok = ok;
+      if (!ok) {
+        chainBroken = true;
+      }
+      expectedPrev = r.hash;
+    }
+    return records;
+  }
+
+  async function makeShiftData(baseDate, profile) {
+    const records = [];
+    let prevHash = GENESIS;
+    const baseMs = Date.parse(baseDate);
+    const nodeIds = ["0x53470001", "0x53470002", "0x53470003", "0x53470004"];
+
+    for (let i = 0; i < 48; i++) {
+      const slot = Math.floor((i / 48) * SLOTS);
+      const zIdx = (i + (profile === "gas" && i > 20 ? 3 : 0)) % 4;
+      const zone = ZONES[zIdx];
+      const mode = zIdx >= 2 ? "HANDHELD" : "STATIC";
+      let eventType = "BASELINE_CHECK";
+      let mq4 = 18 + ((i * 7) % 35);
+      let co = 120 + ((i * 11) % 90);
+      let peakG = 995 + ((i * 13) % 85);
+
+      if (i === 0) eventType = "BOOT_OK";
+      if (profile === "gas" && zone === "Working Face" && slot >= 8 && slot <= 14) {
+        mq4 = 240 + (slot - 8) * 58;
+        co = 480 + (slot - 8) * 110;
+        eventType = slot >= 11 ? "MQ4_SURGE" : "MQ4_ELEVATED";
+        if (slot === 13) {
+          peakG = 2890;
+          eventType = "SHOCK";
+        }
+      } else if (profile === "co" && zIdx >= 2 && slot >= 6 && slot <= 12) {
+        co = 780 + (slot - 6) * 145;
+        mq4 = 95 + (slot % 4) * 20;
+        peakG = 1480 + (slot % 3) * 120;
+        eventType = slot === 11 ? "MOTIONLESS_SOS" : "CO_WOBBLE";
+      } else if (profile === "baseline" && i === 29) {
+        peakG = 1720;
+        eventType = "MODE_HANDHELD";
+      }
+
+      const ts = baseMs + i * 10 * 60 * 1000;
+      const canonical = `${i}|${ts}|${eventType}|${peakG}|${mode}|${prevHash}`;
+      const hash = await sha256Hex(canonical);
+      const tamperedPeak = (profile === "co" && i === 41) ? peakG + 1500 : peakG;
+
+      records.push({
+        index: i,
+        timestamp_ms: ts,
+        node_id: nodeIds[zIdx],
+        zone: zone,
+        slot: slot,
+        mode: mode,
+        event_type: eventType,
+        mq4_delta: mq4,
+        co_trend: co,
+        peak_g_mg: tamperedPeak,
+        prev_hash: prevHash,
+        hash: hash,
+        chain_ok: true
+      });
+      prevHash = hash;
+    }
+    return verifyChainRecords(records);
+  }
+
+  function heatColor(norm) {
+    const t = Math.max(0, Math.min(1, norm));
+    if (t === 0) return "#f3f5f0";
+    if (t < 0.35) return lerpColor([243, 245, 240], [253, 230, 138], t / 0.35);
+    if (t < 0.7) return lerpColor([253, 230, 138], [245, 158, 11], (t - 0.35) / 0.35);
+    return lerpColor([245, 158, 11], [185, 28, 28], (t - 0.7) / 0.3);
+  }
+
+  function lerpColor(a, b, t) {
+    const r = Math.round(a[0] + (b[0] - a[0]) * t);
+    const g = Math.round(a[1] + (b[1] - a[1]) * t);
+    const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+    return `rgb(${r},${g},${bl})`;
+  }
+
+  function metricValue(r, metric) {
+    if (metric === "mq4") return Math.max(0, r.mq4_delta);
+    if (metric === "co") return r.co_trend;
+    if (metric === "peakg") return r.peak_g_mg;
+    return (Math.max(0, r.mq4_delta) / 600) * 0.4 +
+           (r.co_trend / 1800) * 0.35 +
+           (Math.max(0, r.peak_g_mg - 1000) / 2000) * 0.25;
+  }
+
+  function metricMax(metric) {
+    if (metric === "mq4") return 600;
+    if (metric === "co") return 1700;
+    if (metric === "peakg") return 3000;
+    return 0.85;
+  }
+
+  function sizeCanvas(canvas, cssHeight) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(360, canvas.parentElement.clientWidth || 600);
+    canvas.style.height = cssHeight + "px";
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(cssHeight * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: ctx, w: w, h: cssHeight };
+  }
+
+  function renderKPIs() {
+    const count = currentRecords.length;
+    const nodes = new Set(currentRecords.map((r) => r.node_id)).size;
+    const maxMq4 = count ? Math.max(...currentRecords.map((r) => r.mq4_delta)) : 0;
+    const maxCo = count ? Math.max(...currentRecords.map((r) => r.co_trend)) : 0;
+    const maxG = count ? Math.max(...currentRecords.map((r) => r.peak_g_mg)) : 0;
+    const broken = currentRecords.find((r) => !r.chain_ok);
+
+    $("kpiCount").textContent = count;
+    $("kpiNodes").textContent = `${nodes} active node${nodes === 1 ? "" : "s"}`;
+    $("kpiMq4").textContent = `+${maxMq4}`;
+    $("kpiCo").textContent = maxCo;
+    $("kpiPeakG").textContent = `Peak-G: ${(maxG / 1000).toFixed(2)} g (${maxG} mg)`;
+    if (broken) {
+      $("kpiChain").textContent = `FAIL @ #${broken.index}`;
+      $("kpiChain").style.color = "var(--crit)";
+      $("kpiChainSub").textContent = `Hash mismatch at record ${broken.index}`;
+    } else {
+      $("kpiChain").textContent = "VERIFIED";
+      $("kpiChain").style.color = "var(--ok)";
+      $("kpiChainSub").textContent = `${count} / ${count} records intact`;
+    }
+  }
+
+  function drawZoneHeatmap() {
+    const canvas = $("zoneHeatmap");
+    const { ctx, w, h } = sizeCanvas(canvas, 220);
+    const metric = $("metricSelect").value;
+    const maxVal = metricMax(metric);
+    zoneCells = [];
+
+    const padL = 98, padT = 18, padR = 8, padB = 26;
+    const cellW = (w - padL - padR) / SLOTS;
+    const cellH = (h - padT - padB) / ZONES.length;
+
+    ctx.font = "11px " + getComputedStyle(document.body).fontFamily;
+    ctx.textBaseline = "middle";
+
+    for (let z = 0; z < ZONES.length; z++) {
+      const y = padT + z * cellH;
+      ctx.fillStyle = "#58635b";
+      ctx.textAlign = "right";
+      ctx.fillText(ZONES[z], padL - 10, y + cellH / 2);
+
+      for (let s = 0; s < SLOTS; s++) {
+        const bucket = currentRecords.filter((r) => r.zone === ZONES[z] && r.slot === s);
+        const val = bucket.length ? Math.max(...bucket.map((r) => metricValue(r, metric))) : 0;
+        const x = padL + s * cellW;
+        const isSelected = selectedCell && selectedCell.zone === ZONES[z] && selectedCell.slot === s;
+
+        ctx.fillStyle = bucket.length ? heatColor(val / maxVal) : "#f3f5f0";
+        ctx.fillRect(x + 1, y + 1, cellW - 2, cellH - 2);
+        ctx.strokeStyle = isSelected ? "#141a16" : "#e2e6e0";
+        ctx.lineWidth = isSelected ? 2 : 1;
+        ctx.strokeRect(x + 1, y + 1, cellW - 2, cellH - 2);
+
+        zoneCells.push({
+          x: x + 1, y: y + 1, w: cellW - 2, h: cellH - 2,
+          zone: ZONES[z], slot: s, bucket: bucket, val: val, metric: metric
+        });
+      }
+    }
+
+    ctx.lineWidth = 1;
+    ctx.fillStyle = "#849087";
+    ctx.textAlign = "center";
+    ctx.font = "10px " + getComputedStyle(document.body).getPropertyValue("--mono");
+    for (let s = 0; s < SLOTS; s += 3) {
+      const x = padL + s * cellW + cellW / 2;
+      ctx.fillText(`T+${s * 20}m`, x, h - 10);
+    }
+  }
+
+  function drawCalendarHeatmap() {
+    const canvas = $("calendarHeatmap");
+    const { ctx, w, h } = sizeCanvas(canvas, 220);
+    calCells = [];
+
+    const padL = 52, padT = 18, padR = 8, padB = 26;
+    const cellW = (w - padL - padR) / 24;
+    const cellH = (h - padT - padB) / WEEKLY_DENSITY.length;
+    let total = 0;
+
+    ctx.font = "11px " + getComputedStyle(document.body).fontFamily;
+    ctx.textBaseline = "middle";
+
+    WEEKLY_DENSITY.forEach(([dayLabel, hours], rIdx) => {
+      const y = padT + rIdx * cellH;
+      ctx.fillStyle = "#58635b";
+      ctx.textAlign = "right";
+      ctx.fillText(dayLabel, padL - 8, y + cellH / 2);
+
+      hours.forEach((cnt, hIdx) => {
+        total += cnt;
+        const x = padL + hIdx * cellW;
+        ctx.fillStyle = heatColor(cnt / 9);
+        ctx.fillRect(x + 1, y + 1, cellW - 2, cellH - 2);
+        ctx.strokeStyle = "#eaede8";
+        ctx.strokeRect(x + 1, y + 1, cellW - 2, cellH - 2);
+        calCells.push({ x: x + 1, y: y + 1, w: cellW - 2, h: cellH - 2, day: dayLabel, hour: hIdx, count: cnt });
+      });
+    });
+
+    $("densityTotal").textContent = `${total} total events`;
+    ctx.fillStyle = "#849087";
+    ctx.textAlign = "center";
+    ctx.font = "10px " + getComputedStyle(document.body).getPropertyValue("--mono");
+    for (let hr = 0; hr < 24; hr += 4) {
+      ctx.fillText(`${String(hr).padStart(2, "0")}:00`, padL + hr * cellW + cellW / 2, h - 10);
+    }
+  }
+
+  function eventTagClass(ev) {
+    if (ev === "SHOCK" || ev === "MOTIONLESS_SOS" || ev === "MQ4_SURGE") return "tag-crit";
+    if (ev === "CO_WOBBLE" || ev === "MQ4_ELEVATED") return "tag-warn";
+    if (ev === "BOOT_OK") return "tag-ok";
+    return "tag-neutral";
+  }
+
+  function getFilteredRecords() {
+    const zone = $("zoneFilter").value;
+    const q = $("searchInput").value.trim().toLowerCase();
+
+    return currentRecords
+      .filter((r) => {
+        if (selectedCell && (r.zone !== selectedCell.zone || r.slot !== selectedCell.slot)) return false;
+        if (zone !== "ALL" && r.zone !== zone) return false;
+        if (!q) return true;
+        return (
+          r.event_type.toLowerCase().includes(q) ||
+          r.node_id.toLowerCase().includes(q) ||
+          r.zone.toLowerCase().includes(q) ||
+          r.hash.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => (a[sortState.key] - b[sortState.key]) * sortState.dir);
+  }
+
+  function renderTable() {
+    const chip = $("cellChip");
+    if (selectedCell) {
+      chip.style.display = "inline-flex";
+      $("cellChipText").textContent = `${selectedCell.zone} · T+${selectedCell.slot * 20}m`;
+    } else {
+      chip.style.display = "none";
+    }
+
+    const tbody = $("logBody");
+    tbody.innerHTML = "";
+    const filtered = getFilteredRecords();
+
+    if (!filtered.length) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td colspan="11" style="text-align:center;color:var(--muted);padding:18px;">No records match the current filter.</td>`;
+      tbody.appendChild(tr);
+      return;
+    }
+
+    filtered.forEach((r) => {
+      const tr = document.createElement("tr");
+      if (r.index === selectedIndex) tr.className = "selected";
+      const t = new Date(r.timestamp_ms).toISOString().slice(11, 19);
+      tr.innerHTML = `
+        <td class="mono">${r.index}</td>
+        <td class="mono">${t}</td>
+        <td class="mono">${r.node_id}</td>
+        <td>${r.zone}</td>
+        <td class="mono">${r.mode}</td>
+        <td><span class="tag ${eventTagClass(r.event_type)}">${r.event_type}</span></td>
+        <td class="mono">+${r.mq4_delta}</td>
+        <td class="mono">${r.co_trend}</td>
+        <td class="mono">${r.peak_g_mg}</td>
+        <td><span class="tag ${r.chain_ok ? "tag-ok" : "tag-crit"}">${r.chain_ok ? "OK" : "FAIL"}</span></td>
+        <td class="mono">${r.hash.slice(0, 10)}...</td>
+      `;
+      tr.addEventListener("click", () => {
+        selectedIndex = r.index;
+        selectedCell = { zone: r.zone, slot: r.slot };
+        drawZoneHeatmap();
+        renderTable();
+        const box = $("detailBox");
+        box.style.display = "block";
+        box.textContent =
+          `CANONICAL: ${r.index}|${r.timestamp_ms}|${r.event_type}|${r.peak_g_mg}|${r.mode}|${r.prev_hash}\n` +
+          `RECORD SHA-256: ${r.hash}  (${r.chain_ok ? "CHAIN VERIFIED" : "CHAIN MISMATCH"})`;
+      });
+      tbody.appendChild(tr);
+    });
+  }
+
+  function attachHover(canvasId, getCells, formatText) {
+    const canvas = $(canvasId);
+    canvas.addEventListener("mousemove", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const hit = getCells().find((c) => mx >= c.x && mx <= c.x + c.w && my >= c.y && my <= c.y + c.h);
+      if (!hit) {
+        tooltip.style.display = "none";
+        return;
+      }
+      tooltip.style.display = "block";
+      tooltip.style.left = Math.min(window.innerWidth - 310, e.clientX + 12) + "px";
+      tooltip.style.top = (e.clientY + 12) + "px";
+      tooltip.innerHTML = formatText(hit);
+    });
+    canvas.addEventListener("mouseleave", () => { tooltip.style.display = "none"; });
+  }
+
+  attachHover("zoneHeatmap", () => zoneCells, (c) => {
+    if (!c.bucket.length) return `${c.zone} · T+${c.slot * 20}m<br>No telemetry logged`;
+    const latest = c.bucket[c.bucket.length - 1];
+    return `${c.zone} (${latest.node_id}) · T+${c.slot * 20}m<br>Event: ${latest.event_type}<br>` +
+           `MQ-4: +${latest.mq4_delta} | CO: ${latest.co_trend} | Peak-G: ${latest.peak_g_mg} mg`;
+  });
+
+  attachHover("calendarHeatmap", () => calCells, (c) =>
+    `${c.day} · ${String(c.hour).padStart(2, "0")}:00<br>${c.count} logged event${c.count === 1 ? "" : "s"}`
+  );
+
+  $("zoneHeatmap").addEventListener("click", (e) => {
+    const rect = $("zoneHeatmap").getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const hit = zoneCells.find((c) => mx >= c.x && mx <= c.x + c.w && my >= c.y && my <= c.y + c.h);
+    if (!hit) return;
+    if (selectedCell && selectedCell.zone === hit.zone && selectedCell.slot === hit.slot) {
+      selectedCell = null;
+    } else {
+      selectedCell = { zone: hit.zone, slot: hit.slot };
+    }
+    drawZoneHeatmap();
+    renderTable();
+  });
+
+  $("clearCellBtn").addEventListener("click", () => {
+    selectedCell = null;
+    drawZoneHeatmap();
+    renderTable();
+  });
+
+  document.querySelectorAll("th.sortable").forEach((th) => {
+    th.addEventListener("click", () => {
+      const key = th.dataset.key;
+      if (sortState.key === key) {
+        sortState.dir *= -1;
+      } else {
+        sortState = { key: key, dir: 1 };
+      }
+      renderTable();
+    });
+  });
+
+  function refreshAll() {
+    selectedIndex = null;
+    selectedCell = null;
+    $("detailBox").style.display = "none";
+    renderKPIs();
+    drawZoneHeatmap();
+    drawCalendarHeatmap();
+    renderTable();
+  }
+
+  $("datasetSelect").addEventListener("change", (e) => {
+    currentRecords = datasets[e.target.value];
+    refreshAll();
+  });
+  $("metricSelect").addEventListener("change", drawZoneHeatmap);
+  $("zoneFilter").addEventListener("change", renderTable);
+  $("searchInput").addEventListener("input", renderTable);
+
+  $("exportBtn").addEventListener("click", () => {
+    const rows = getFilteredRecords();
+    const header = "index,timestamp_ms,node_id,zone,mode,event_type,mq4_delta,co_trend,peak_g_mg,chain_ok,hash";
+    const csv = [header].concat(rows.map((r) =>
+      [r.index, r.timestamp_ms, r.node_id, r.zone, r.mode, r.event_type, r.mq4_delta, r.co_trend, r.peak_g_mg, r.chain_ok, r.hash].join(",")
+    )).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "dhumajana-telemetry-export.csv";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showStatus(`Exported ${rows.length} record(s) to CSV.`, "ok");
+  });
+
+  $("importBtn").addEventListener("click", () => $("fileInput").click());
+  $("fileInput").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const rows = Array.isArray(parsed) ? parsed : (parsed.records || []);
+      if (!rows.length) {
+        showStatus("Imported JSON contained no blackbox records.", "warn");
+        return;
+      }
+      const mapped = rows.map((r, idx) => ({
+        index: r.index ?? idx,
+        timestamp_ms: r.timestamp_ms ?? Date.now(),
+        node_id: r.node_id ?? "0x53470001",
+        zone: r.zone ?? ZONES[idx % ZONES.length],
+        slot: r.slot ?? Math.min(SLOTS - 1, Math.floor((idx / Math.max(1, rows.length)) * SLOTS)),
+        mode: r.mode ?? "STATIC",
+        event_type: r.event_type ?? "LOG_RECORD",
+        mq4_delta: r.mq4_delta ?? 0,
+        co_trend: r.co_trend ?? 0,
+        peak_g_mg: r.peak_g_mg ?? 1000,
+        prev_hash: r.prev_hash ?? GENESIS,
+        hash: r.hash ?? "",
+        chain_ok: true
+      }));
+      currentRecords = await verifyChainRecords(mapped);
+      refreshAll();
+      showStatus(`Imported and verified ${currentRecords.length} record(s) from ${file.name}.`, "ok");
+    } catch (err) {
+      showStatus("Could not parse blackbox JSON file.", "crit");
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  $("liveBtn").addEventListener("click", async () => {
+    try {
+      const res = await fetch("http://localhost:8000/api/blackbox");
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      const rows = data.records || [];
+      if (!rows.length) {
+        showStatus("Surface server is running at localhost:8000, but no blackbox records are loaded yet.", "warn");
+        return;
+      }
+      const mapped = rows.map((r, idx) => ({
+        index: r.index,
+        timestamp_ms: r.timestamp_ms,
+        node_id: "0x53470001",
+        zone: ZONES[idx % ZONES.length],
+        slot: Math.min(SLOTS - 1, Math.floor((idx / Math.max(1, rows.length)) * SLOTS)),
+        mode: r.mode,
+        event_type: r.event_type,
+        mq4_delta: r.mq4_delta ?? 0,
+        co_trend: r.co_trend ?? 0,
+        peak_g_mg: r.peak_g_mg,
+        prev_hash: r.prev_hash,
+        hash: r.hash,
+        chain_ok: data.is_valid !== false || (data.broken_position != null && idx < data.broken_position)
+      }));
+      currentRecords = await verifyChainRecords(mapped);
+      refreshAll();
+      showStatus(`Synced ${currentRecords.length} record(s) from localhost:8000 (${data.origin || "live"}).`, "ok");
+    } catch (err) {
+      showStatus("Surface server not reachable at http://localhost:8000 — showing archived shift data.", "warn");
+    }
+  });
+
+  window.addEventListener("resize", () => {
+    drawZoneHeatmap();
+    drawCalendarHeatmap();
+  });
+
+  async function init() {
+    datasets = {
+      shift_25: await makeShiftData("2026-12-25T06:00:00Z", "gas"),
+      shift_24: await makeShiftData("2026-12-24T06:00:00Z", "baseline"),
+      shift_23: await makeShiftData("2026-12-23T06:00:00Z", "co")
+    };
+    currentRecords = datasets.shift_25;
+    refreshAll();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
