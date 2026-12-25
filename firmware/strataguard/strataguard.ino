@@ -2,6 +2,8 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <Wire.h>
+#include <esp_now.h>
+#include <esp_wifi.h>
 #include <math.h>
 
 #include "alerts.h"
@@ -16,8 +18,11 @@ WebServer      g_server(WEB_SERVER_PORT);
 
 bool     g_wifiEnabled = false;
 bool     g_serverStarted = false;
+bool     g_espNowReady = false;
 uint32_t g_wifiConnectStartMs = 0;
+uint32_t g_lastEspNowMs = 0;
 uint32_t g_nodeId = 0;
+const uint8_t ESPNOW_BCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 // Mode switch state
 DeviceMode g_mode = DeviceMode::STATIC;
@@ -261,6 +266,20 @@ void setup() {
   }
 
   g_nodeId = deriveNodeId();
+
+  WiFi.mode(WIFI_STA);
+  esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);
+  if (esp_now_init() == ESP_OK) {
+    esp_now_peer_info_t peer{};
+    memcpy(peer.peer_addr, ESPNOW_BCAST_MAC, 6);
+    peer.channel = 1;
+    peer.encrypt = false;
+    if (esp_now_add_peer(&peer) == ESP_OK) {
+      g_espNowReady = true;
+    }
+  }
+  Serial.printf("[ESP-NOW] Broadcast relay %s\n", g_espNowReady ? "ready (ch 1)" : "init failed");
+
   bleBeaconInit(g_nodeId);
   Serial.printf("[BLE] Survival beacon ready, node_id=0x%08lX\n", static_cast<unsigned long>(g_nodeId));
 
@@ -417,4 +436,9 @@ void loop() {
   pkt.event_count = g_blackbox.getEventCount();
 
   bleBeaconUpdate(g_wifiEnabled, nowMs, pkt);
+  if (!g_wifiEnabled && g_espNowReady && pkt.magic == BLE_SURVIVAL_MAGIC &&
+      (nowMs - g_lastEspNowMs >= BLE_ADV_INTERVAL_MS)) {
+    g_lastEspNowMs = nowMs;
+    esp_now_send(ESPNOW_BCAST_MAC, reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
+  }
 }

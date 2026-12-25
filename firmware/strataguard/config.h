@@ -53,7 +53,7 @@ constexpr uint32_t WOBBLE_HOLD_MS            = 3000;
 constexpr uint16_t SHOCK_THRESHOLD_MG        = 2200; // > 2.2g triggers VIBRATION_EVENT
 constexpr uint32_t SHOCK_COOLDOWN_MS         = 2000;
 constexpr uint32_t SHOCK_ALERT_HOLD_MS       = 3000;
-constexpr uint16_t MOTIONLESS_DELTA_MG       = 45;   // Max delta considered motionless
+constexpr uint16_t MOTIONLESS_DELTA_MG       = 90;   // Max delta considered motionless
 constexpr uint32_t MOTIONLESS_SOS_MS         = 15000; // 15 seconds motionless in HANDHELD
 
 // ============================================================================

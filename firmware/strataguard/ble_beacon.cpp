@@ -50,7 +50,7 @@ void bleBeaconStop() {
   }
 }
 
-void bleBeaconUpdate(bool wifiOnline, uint32_t nowMs, const SurvivalPacket& pktTemplate) {
+void bleBeaconUpdate(bool wifiOnline, uint32_t nowMs, SurvivalPacket& pkt) {
   if (!g_bleReady) {
     return;
   }
@@ -65,7 +65,6 @@ void bleBeaconUpdate(bool wifiOnline, uint32_t nowMs, const SurvivalPacket& pktT
   }
   g_lastAdvUpdateMs = nowMs;
 
-  SurvivalPacket pkt = pktTemplate;
   pkt.magic    = BLE_SURVIVAL_MAGIC;
   pkt.node_id  = g_nodeId;
   pkt.seq      = ++g_seq;
